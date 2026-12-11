@@ -1,0 +1,15 @@
+function(vthread_add_example name source)
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE vthread)
+    vthread_set_warnings(${name})
+
+    if(VTHREAD_ENABLE_COVERAGE AND NOT MSVC)
+        target_compile_options(${name} PRIVATE --coverage)
+        target_link_options(${name} PRIVATE --coverage)
+    endif()
+endfunction()
+
+vthread_add_example(vthread_example_futures 01_futures.cpp)
+vthread_add_example(vthread_example_pipeline 02_serial_pipeline.cpp)
+vthread_add_example(vthread_example_timers 03_timers.cpp)
+vthread_add_example(vthread_example_backpressure 04_backpressure.cpp)

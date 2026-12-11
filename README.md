@@ -64,6 +64,19 @@ int main()
 }
 ```
 
+## 示例
+
+`examples/` 提供四个可运行的教学示例：
+
+```bash
+./build/examples/vthread_example_futures
+./build/examples/vthread_example_pipeline
+./build/examples/vthread_example_timers
+./build/examples/vthread_example_backpressure
+```
+
+详见 [examples/README.md](examples/README.md)。
+
 ## 测试
 
 测试分为 `unit` 和 `integration` 两组：
@@ -101,6 +114,7 @@ doxygen Doxyfile
 ```text
 include/vthread/   公开头文件
 src/               实现
-tests/             单元测试
+tests/             单元测试与集成测试
+examples/          教学示例
 docs/              设计文档
 ```
