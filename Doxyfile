@@ -1,7 +1,7 @@
 PROJECT_NAME           = vthread
 PROJECT_BRIEF          = C++14 hidden-pool execution contexts and timers
 OUTPUT_DIRECTORY       = docs
-INPUT                  = include README.md
+INPUT                  = include README.md examples/README.md
 RECURSIVE              = YES
 FILE_PATTERNS          = *.hpp *.md
 GENERATE_HTML          = YES

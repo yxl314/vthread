@@ -1,4 +1,4 @@
-// Example: safe post blocks at capacity, try_post rejects at the watermark.
+// 示例：安全 post 在容量满时阻塞，try_post 在水位线处拒绝。
 #include <vthread/vthread.hpp>
 
 #include <atomic>

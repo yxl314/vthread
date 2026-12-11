@@ -3,7 +3,7 @@
 
 /**
  * \file vthread.hpp
- * \brief Logical execution contexts backed by a hidden thread pool.
+ * \brief 基于隐藏线程池的逻辑执行上下文。
  */
 
 #include <atomic>
@@ -24,17 +24,17 @@
 namespace vth {
 
 /**
- * \brief Result of vthread::try_post().
+ * \brief vthread::try_post() 的返回结果。
  *
- * \tparam R Task result type after reference normalization.
+ * \tparam R 引用归一化之后的任务结果类型。
  */
 template <class R>
 struct try_post_result {
-    post_status status;   /**< Submission result. */
-    std::future<R> future;/**< Valid only when status is accepted. */
+    post_status status;    /**< 提交结果。 */
+    std::future<R> future; /**< 仅在 status 为 accepted 时有效。 */
 
     /**
-     * \brief Returns true when the task was accepted.
+     * \brief 任务被接受时返回 true。
      */
     explicit operator bool() const noexcept
     {
@@ -43,41 +43,40 @@ struct try_post_result {
 };
 
 /**
- * \brief Future type produced by vthread::post().
+ * \brief vthread::post() 产生的 future 类型。
  *
- * \tparam F Callable type.
- * \tparam Args Argument types.
+ * \tparam F 可调用对象类型。
+ * \tparam Args 参数类型。
  */
 template <class F, class... Args>
 using future_t = std::future<
     detail::future_result_t<detail::invoke_result_t<F, Args...>>>;
 
 /**
- * \brief Result type produced by vthread::try_post().
+ * \brief vthread::try_post() 产生的返回类型。
  *
- * \tparam F Callable type.
- * \tparam Args Argument types.
+ * \tparam F 可调用对象类型。
+ * \tparam Args 参数类型。
  */
 template <class F, class... Args>
 using try_future_t = try_post_result<
     detail::future_result_t<detail::invoke_result_t<F, Args...>>>;
 
 /**
- * \brief Base class for logical execution contexts.
+ * \brief 逻辑执行上下文基类。
  *
- * A vthread is not a thread. It is a scheduling context that submits work to a
- * hidden pool. Tasks may return values or throw; both are delivered through the
- * returned std::future.
+ * vthread 不是线程，而是向隐藏线程池提交工作的调度上下文。任务可以返回
+ * 值或抛出异常，二者都通过返回的 std::future 传递。
  *
- * \note All public member functions are thread-safe. The object itself must not
- * be destroyed concurrently with calls to its member functions.
+ * \note 所有公开成员函数都是线程安全的；对象本身不能与成员函数调用并发
+ * 析构。
  */
 class vthread {
 public:
     /**
-     * \brief Destroys the context.
+     * \brief 销毁上下文。
      *
-     * Calls close() and cancel(), then waits for currently running tasks.
+     * 依次调用 close()、cancel()，然后等待正在执行的任务结束。
      */
     virtual ~vthread();
 
@@ -85,7 +84,7 @@ public:
     vthread& operator=(const vthread&) = delete;
 
     /**
-     * \brief Returns the current logical priority.
+     * \brief 返回当前逻辑优先级。
      */
     priority get_priority() const noexcept
     {
@@ -93,9 +92,9 @@ public:
     }
 
     /**
-     * \brief Changes the priority used by subsequent submissions.
+     * \brief 修改后续提交使用的优先级。
      *
-     * Jobs that already entered the pool keep their original queue position.
+     * 已经进入线程池的任务保持原来的队列位置。
      */
     void set_priority(priority p) noexcept
     {
@@ -103,21 +102,20 @@ public:
     }
 
     /**
-     * \brief Safely submits a task.
+     * \brief 安全提交任务。
      *
-     * Blocks while the context is at capacity. The returned future owns the
-     * task result and any exception thrown by the callable.
+     * 上下文达到 capacity 时阻塞。返回的 future 持有任务结果及可调用对象
+     * 抛出的异常。
      *
-     * \tparam F Callable type.
-     * \tparam Args Argument types.
-     * \param f Callable object.
-     * \param args Arguments copied or moved into the task.
-     * \return Future for the task result.
-     * \throws std::logic_error if the context is closed or the once_vthread
-     * was already used.
-     * \throws Any exception thrown while allocating or enqueueing the task.
-     * \note Arguments are decay-copied. Use std::ref() for references and
-     * std::move() for move-only arguments.
+     * \tparam F 可调用对象类型。
+     * \tparam Args 参数类型。
+     * \param f 可调用对象。
+     * \param args 复制或移动到任务中的参数。
+     * \return 任务结果的 future。
+     * \throws std::logic_error 上下文已关闭，或 once_vthread 已经使用。
+     * \throws 分配或入队过程中抛出的异常。
+     * \note 参数按 decay-copy 保存；引用使用 std::ref()，move-only 参数
+     * 使用 std::move()。
      */
     template <class F, class... Args>
     auto post(F&& f, Args&&... args) -> future_t<F, Args...>
@@ -129,8 +127,8 @@ public:
         if (status != post_status::accepted) {
             throw std::logic_error(
                 status == post_status::rejected_used
-                    ? "once_vthread already used"
-                    : "vthread is closed");
+                    ? "once_vthread 已经提交过"
+                    : "vthread 已关闭");
         }
 
         pending_guard guard(*this);
@@ -146,23 +144,22 @@ public:
 
         guard.dismiss();
         if (!submit_task(std::move(t))) {
-            throw std::logic_error("vthread is closed");
+            throw std::logic_error("vthread 已关闭");
         }
         return future;
     }
 
     /**
-     * \brief Attempts to submit a task without waiting for capacity.
+     * \brief 尝试提交任务，不等待容量。
      *
-     * Rejection happens before the callable or arguments are moved, so a
-     * rejected call leaves them untouched.
+     * 拒绝发生在移动可调用对象和参数之前，因此被拒绝的调用不会改变它们。
      *
-     * \tparam F Callable type.
-     * \tparam Args Argument types.
-     * \param f Callable object.
-     * \param args Arguments copied or moved into the task.
-     * \return Submission status and, on success, a future.
-     * \throws Any exception thrown while allocating or enqueueing the task.
+     * \tparam F 可调用对象类型。
+     * \tparam Args 参数类型。
+     * \param f 可调用对象。
+     * \param args 复制或移动到任务中的参数。
+     * \return 提交状态；成功时包含 future。
+     * \throws 分配或入队过程中抛出的异常。
      */
     template <class F, class... Args>
     auto try_post(F&& f, Args&&... args) -> try_future_t<F, Args...>
@@ -196,60 +193,59 @@ public:
     }
 
     /**
-     * \brief Stops accepting new tasks.
+     * \brief 停止接收新任务。
      *
-     * Already queued tasks continue to run.
+     * 已经排队的任务继续执行。
      */
     virtual void close();
 
     /**
-     * \brief Stops accepting work and drops tasks that have not started.
+     * \brief 停止接收任务，并丢弃尚未开始的任务。
      *
-     * Running tasks continue. Dropped tasks receive std::future_error with
-     * std::future_errc::broken_promise.
+     * 正在执行的任务继续；被丢弃任务的 future 收到
+     * std::future_errc::broken_promise。
      */
     virtual void cancel();
 
     /**
-     * \brief Waits until pending() becomes zero.
+     * \brief 等待 pending() 变为 0。
      *
-     * This is not a barrier against concurrent submissions: a new task may be
-     * accepted immediately after the wait returns.
+     * 这不是并发提交的屏障：wait() 返回后可以立即接受新任务。
      */
     virtual void wait();
 
-    /** \brief Returns the configured capacity. */
+    /** \brief 返回配置的容量。 */
     std::size_t capacity() const;
 
-    /** \brief Returns the effective try_post watermark. */
+    /** \brief 返回 try_post() 实际使用的水位线。 */
     std::size_t try_watermark() const;
 
-    /** \brief Returns a snapshot of accepted but unfinished tasks. */
+    /** \brief 返回已接受但未完成任务的快照。 */
     std::size_t pending() const;
 
 protected:
     /**
-     * \brief Constructs a context.
+     * \brief 构造上下文。
      *
-     * \param p Initial priority.
-     * \param capacity Maximum pending tasks; must be at least 1.
-     * \param try_watermark Watermark for try_post(); 0 means capacity.
-     * \throws std::invalid_argument for invalid capacity or watermark.
+     * \param p 初始优先级。
+     * \param capacity 最大 pending 任务数，必须至少为 1。
+     * \param try_watermark try_post() 的水位线；0 表示 capacity。
+     * \throws std::invalid_argument capacity 或水位线非法。
      */
     vthread(priority p, std::size_t capacity, std::size_t try_watermark);
 
     /**
-     * \brief Transfers a reserved task to the concrete enqueue path.
+     * \brief 将已预留的任务交给具体入队路径。
      *
-     * Calls on_enqueue_failed() and release() on failure.
+     * 失败时调用 on_enqueue_failed() 并 release()。
      *
-     * \param t Task to enqueue.
-     * \return true on success.
+     * \param t 待入队任务。
+     * \return 成功时返回 true。
      */
     bool submit_task(detail::task t);
 
     /**
-     * \brief RAII guard that releases a reservation on construction failure.
+     * \brief 构造失败时自动释放预留槽位的 RAII 守卫。
      */
     class pending_guard {
     public:
@@ -273,49 +269,49 @@ protected:
     };
 
     /**
-     * \brief Reserves a pending slot.
+     * \brief 预留一个 pending 槽位。
      *
-     * \param blocking Whether to wait for capacity.
-     * \return Reservation status.
+     * \param blocking 是否等待容量。
+     * \return 预留结果。
      */
     virtual post_status reserve(bool blocking);
 
     /**
-     * \brief Enqueues a reserved task.
+     * \brief 将已预留任务入队。
      *
-     * \param t Task to enqueue.
-     * \return false if the context is closed.
+     * \param t 待入队任务。
+     * \return 上下文已关闭时返回 false。
      */
     virtual bool enqueue(detail::task t) = 0;
 
     /**
-     * \brief Releases one pending slot.
+     * \brief 释放一个 pending 槽位。
      */
     void release();
 
-    /** \brief Called after successful enqueue. */
+    /** \brief 入队成功后调用。 */
     virtual void on_enqueued() noexcept {}
 
-    /** \brief Called after failed enqueue or task construction. */
+    /** \brief 入队失败或任务构造失败后调用。 */
     virtual void on_enqueue_failed() noexcept {}
 
-    std::shared_ptr<detail::vthread_state> s_; /**< Shared context state. */
+    std::shared_ptr<detail::vthread_state> s_; /**< 共享上下文状态。 */
 };
 
 /**
- * \brief Serial FIFO execution context.
+ * \brief 串行 FIFO 执行上下文。
  *
- * Tasks are executed one at a time by a hidden pool worker. A task may submit
- * more work to the same context; the current drain loop continues with it.
+ * 任务由隐藏池 worker 逐个执行。任务内部可以继续向同一上下文提交任务，
+ * 当前 drain 循环会继续处理。
  */
 class sync_vthread : public vthread {
 public:
     /**
-     * \brief Constructs a serial context.
+     * \brief 构造串行上下文。
      *
-     * \param p Initial priority.
-     * \param capacity Maximum pending tasks.
-     * \param try_watermark Watermark for try_post(); 0 means capacity.
+     * \param p 初始优先级。
+     * \param capacity 最大 pending 任务数。
+     * \param try_watermark try_post() 的水位线；0 表示 capacity。
      */
     explicit sync_vthread(priority p = priority::normal,
                           std::size_t capacity = 1024,
@@ -333,19 +329,19 @@ private:
 };
 
 /**
- * \brief Parallel execution context.
+ * \brief 并行执行上下文。
  *
- * Every task is submitted directly to the hidden pool; there is no per-context
- * queue. Capacity still limits accepted but unfinished tasks.
+ * 每个任务直接提交到隐藏线程池，没有上下文内部队列。capacity 仍然限制
+ * 已接受但未完成的任务数。
  */
 class async_vthread : public vthread {
 public:
     /**
-     * \brief Constructs a parallel context.
+     * \brief 构造并行上下文。
      *
-     * \param p Initial priority.
-     * \param capacity Maximum pending tasks.
-     * \param try_watermark Watermark for try_post(); 0 means capacity.
+     * \param p 初始优先级。
+     * \param capacity 最大 pending 任务数。
+     * \param try_watermark try_post() 的水位线；0 表示 capacity。
      */
     explicit async_vthread(priority p = priority::normal,
                            std::size_t capacity = 1024,
@@ -357,25 +353,25 @@ protected:
 };
 
 /**
- * \brief Serial context that accepts exactly one successful submission.
+ * \brief 只允许成功提交一次的串行上下文。
  */
 class once_vthread final : public sync_vthread {
 public:
-    /** \brief Constructs a one-shot context with capacity 1. */
+    /** \brief 构造容量为 1 的一次性上下文。 */
     once_vthread();
     ~once_vthread() override = default;
 
     /**
-     * \brief Returns true after the first submission was enqueued.
+     * \brief 首次提交成功入队后返回 true。
      *
-     * Remains true if the task was later cancelled or has completed.
+     * 任务之后被取消或已经完成，仍然返回 true。
      */
     bool is_submitted() const;
 
     /**
-     * \brief Returns true after the submitted task finished.
+     * \brief 已提交任务执行完成后返回 true。
      *
-     * Cancelled or destructed-before-start tasks remain incomplete.
+     * 被取消或析构前尚未开始的任务保持未完成状态。
      */
     bool is_completed() const noexcept;
 
@@ -395,6 +391,6 @@ private:
     once_state state_ = once_state::unused;
 };
 
-} // namespace vth
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_VTHREAD_HPP
+#endif

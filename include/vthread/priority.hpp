@@ -3,39 +3,39 @@
 
 /**
  * \file priority.hpp
- * \brief Priority and submission status types.
+ * \brief 优先级与提交状态类型。
  */
 
 namespace vth {
 
 /**
- * \brief Logical priority of a vthread or timer.
+ * \brief vthread 或 timer 的逻辑优先级。
  */
 enum class priority {
-    low,    /**< Low priority. */
-    normal, /**< Normal priority. */
-    high    /**< High priority. */
+    low,    /**< 低优先级。 */
+    normal, /**< 普通优先级。 */
+    high    /**< 高优先级。 */
 };
 
 /**
- * \brief Pool-level scheduling policy.
+ * \brief 线程池级调度策略。
  */
 enum class priority_policy {
-    strict,  /**< Always prefer high, then normal, then low. */
-    weighted,/**< Deterministic 8:4:1 rotation. */
-    aging    /**< Promote old normal/low work after a threshold. */
+    strict,  /**< 永远优先高、再普通、最后低。 */
+    weighted,/**< 确定性的 8:4:1 轮转。 */
+    aging    /**< 普通/低优先级等待超时后提升。 */
 };
 
 /**
- * \brief Result of a try_submit operation.
+ * \brief try_post 的提交结果。
  */
 enum class post_status {
-    accepted,        /**< The task was accepted. */
-    rejected_full,   /**< The try-watermark was reached. */
-    rejected_closed, /**< The vthread or runtime is closed. */
-    rejected_used    /**< A once_vthread was already submitted. */
+    accepted,        /**< 任务已被接受。 */
+    rejected_full,   /**< 已达到 try 水位线。 */
+    rejected_closed, /**< vthread 或 runtime 已关闭。 */
+    rejected_used    /**< once_vthread 已经提交过。 */
 };
 
-} // namespace vth
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_PRIORITY_HPP
+#endif

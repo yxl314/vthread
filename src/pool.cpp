@@ -204,5 +204,5 @@ std::size_t thread_pool::select_index_locked()
     return queues_.size();
 }
 
-} // namespace detail
-} // namespace vth
+} // 命名空间 detail
+} // 命名空间 vth

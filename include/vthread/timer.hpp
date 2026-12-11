@@ -3,7 +3,7 @@
 
 /**
  * \file timer.hpp
- * \brief Repeating, asynchronous, and one-shot timers.
+ * \brief 周期、异步和一次性定时器。
  */
 
 #include <chrono>
@@ -18,22 +18,20 @@
 namespace vth {
 
 /**
- * \brief Base class for timers driven by the hidden timer service.
+ * \brief 由隐藏 timer 服务驱动的定时器基类。
  *
- * A timer owns a single callable. All scheduling state is hidden; user code is
- * always dispatched through the hidden pool and never runs on the timer
- * service thread.
+ * 定时器拥有一个可调用对象。所有调度状态都被隐藏，用户代码始终通过隐藏
+ * 线程池派发，绝不在 timer 服务线程上执行。
  *
- * \note Timer operations are thread-safe. The object itself must not be
- * destroyed concurrently with calls to its member functions.
+ * \note timer 操作是线程安全的；对象本身不能与成员函数调用并发析构。
  */
 class timer {
 public:
-    /** \brief Supported interval type. */
+    /** \brief 支持的间隔类型。 */
     using duration = std::chrono::milliseconds;
 
     /**
-     * \brief Stops the timer and waits for running callbacks.
+     * \brief 停止定时器并等待正在执行的回调。
      */
     virtual ~timer();
 
@@ -41,143 +39,140 @@ public:
     timer& operator=(const timer&) = delete;
 
     /**
-     * \brief Changes the interval.
+     * \brief 修改间隔。
      *
-     * If the timer is active, it is restarted with the new interval.
+     * 如果定时器处于激活状态，则用新间隔重新启动。
      *
-     * \param d New positive interval.
-     * \throws std::invalid_argument if d is not positive.
+     * \param d 新的正间隔。
+     * \throws std::invalid_argument d 不是正数。
      */
     void set_interval(duration d);
 
-    /** \brief Returns the configured interval. */
+    /** \brief 返回配置的间隔。 */
     duration interval() const;
 
     /**
-     * \brief Changes the priority used for future timer ticks.
+     * \brief 修改后续 timer tick 使用的优先级。
      *
-     * A callback already dispatched keeps the priority it was dispatched with.
+     * 已经派发的回调保持派发时的优先级。
      */
     void set_priority(priority p) noexcept;
 
-    /** \brief Returns the timer priority. */
+    /** \brief 返回定时器优先级。 */
     priority get_priority() const noexcept;
 
     /**
-     * \brief Starts or restarts the timer using the configured interval.
+     * \brief 使用配置的间隔启动或重启定时器。
      *
-     * If the timer is already active, its phase is reset. After shutdown this
-     * call is a no-op.
+     * 已激活时重置相位；shutdown 之后调用不产生效果。
      */
     void start();
 
     /**
-     * \brief Sets the interval and starts or restarts the timer.
+     * \brief 设置间隔并启动或重启定时器。
      *
-     * \param d New positive interval.
-     * \throws std::invalid_argument if d is not positive.
+     * \param d 新的正间隔。
+     * \throws std::invalid_argument d 不是正数。
      */
     void start(duration d);
 
-    /** \brief Deactivates the timer without waiting for a running callback. */
+    /** \brief 停用定时器，不等待正在执行的回调。 */
     void stop();
 
-    /** \brief Returns true while the timer is armed and the runtime is live. */
+    /** \brief 定时器已武装且运行时仍存活时返回 true。 */
     bool is_active() const;
 
-    /** \brief Returns the approximate time until the next tick, or zero. */
+    /** \brief 返回距离下一次 tick 的近似时间；无剩余时间时返回 0。 */
     duration remaining() const;
 
 protected:
     /**
-     * \brief Constructs a timer.
+     * \brief 构造定时器。
      *
-     * \param d Initial interval; must be positive.
-     * \param p Initial priority.
-     * \throws std::invalid_argument if d is not positive.
+     * \param d 初始间隔，必须为正数。
+     * \param p 初始优先级。
+     * \throws std::invalid_argument d 不是正数。
      */
     timer(duration d, priority p);
 
     /**
-     * \brief Installs the callable used by tick callbacks.
+     * \brief 安装 tick 回调使用的可调用对象。
      *
-     * \param callback Shared callable wrapper.
+     * \param callback 共享的可调用对象包装。
      */
     void set_callback(std::shared_ptr<detail::task> callback);
 
-    std::shared_ptr<detail::timer_state> state_; /**< Shared timer state. */
+    std::shared_ptr<detail::timer_state> state_; /**< 共享定时器状态。 */
 };
 
 /**
- * \brief Serial timer policy: a tick is skipped while the previous callback
- * is still running.
+ * \brief 串行 timer 策略：上一次回调未完成时跳过当前 tick。
  *
- * This is a policy base used by loop_timer; it is not instantiated directly.
+ * 这是 loop_timer 使用的策略基类，不直接实例化。
  */
 class sync_timer : public timer {
 public:
     /**
-     * \brief Constructs a serial timer.
+     * \brief 构造串行定时器。
      *
-     * \param d Initial interval.
-     * \param p Initial priority.
+     * \param d 初始间隔。
+     * \param p 初始优先级。
      */
     explicit sync_timer(duration d, priority p = priority::normal);
     ~sync_timer() override;
 
 protected:
-    std::shared_ptr<sync_vthread> worker_; /**< Serial dispatch context. */
+    std::shared_ptr<sync_vthread> worker_; /**< 串行派发上下文。 */
 };
 
 /**
- * \brief Timer policy that allows callbacks to overlap.
+ * \brief 允许回调重叠的 timer 策略。
  *
- * This is a policy base used by loop_timer; it is not instantiated directly.
+ * 这是 loop_timer 使用的策略基类，不直接实例化。
  */
 class async_timer : public timer {
 public:
     /**
-     * \brief Constructs an asynchronous timer.
+     * \brief 构造异步定时器。
      *
-     * \param d Initial interval.
-     * \param p Initial priority.
+     * \param d 初始间隔。
+     * \param p 初始优先级。
      */
     explicit async_timer(duration d, priority p = priority::normal);
     ~async_timer() override;
 };
 
 /**
- * \brief One-shot timer policy.
+ * \brief 一次性 timer 策略。
  *
- * Every start() arms one tick. A tick is skipped if the previous callback is
- * still running.
+ * 每次 start() 武装一次 tick；如果上一次回调仍在执行，则跳过该 tick。
  */
 class once_timer : public sync_timer {
 public:
     /**
-     * \brief Constructs a one-shot timer.
+     * \brief 构造一次性定时器。
      *
-     * \param d Initial interval.
-     * \param p Initial priority.
+     * \param d 初始间隔。
+     * \param p 初始优先级。
      */
     explicit once_timer(duration d, priority p = priority::normal);
     ~once_timer() override;
 };
 
 /**
- * \brief Concrete timer that binds one callable to a policy.
+ * \brief 将一个可调用对象绑定到策略上的具体定时器。
  *
- * \tparam Policy sync_timer, async_timer, or once_timer.
+ * \tparam Policy sync_timer、async_timer 或 once_timer。
  */
 template <class Policy>
 class loop_timer : public Policy {
 public:
     /**
-     * \brief Binds a callable and constructs the timer.
+     * \brief 绑定可调用对象并构造定时器。
      *
-     * \tparam F Callable type; may be move-only.
-     * \param d Initial interval.
-     * \param f Callable invoked on every tick.
+     * \tparam F 可调用对象类型，允许 move-only。
+     * \param d 初始间隔。
+     * \param f 每个 tick 调用的可调用对象。
      */
     template <class F>
     loop_timer(std::chrono::milliseconds d, F&& f)
@@ -190,13 +185,13 @@ public:
     }
 };
 
-/** \brief Serial repeating timer. */
+/** \brief 串行周期定时器。 */
 using sync_loop_timer = loop_timer<sync_timer>;
-/** \brief Repeating timer with overlapping callbacks. */
+/** \brief 允许回调重叠的周期定时器。 */
 using async_loop_timer = loop_timer<async_timer>;
-/** \brief One-shot timer. */
+/** \brief 一次性定时器。 */
 using once_loop_timer = loop_timer<once_timer>;
 
-} // namespace vth
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_TIMER_HPP
+#endif

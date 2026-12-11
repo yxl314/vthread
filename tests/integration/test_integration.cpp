@@ -354,7 +354,7 @@ void test_timer_restart()
     CHECK(ticks.load() >= 2);
 }
 
-} // namespace
+} // 匿名命名空间
 
 int main()
 {

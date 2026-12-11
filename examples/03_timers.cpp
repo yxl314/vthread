@@ -1,4 +1,4 @@
-// Example: periodic sampling, asynchronous processing, and a one-shot timeout.
+// 示例：周期采样、异步处理和一次性超时。
 #include <vthread/timer.hpp>
 #include <vthread/vthread.hpp>
 

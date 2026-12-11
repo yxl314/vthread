@@ -1,4 +1,4 @@
-// Example: a serial event pipeline with bounded capacity and graceful close.
+// 示例：有界容量、可优雅关闭的串行事件流水线。
 #include <vthread/vthread.hpp>
 
 #include <exception>

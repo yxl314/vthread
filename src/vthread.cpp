@@ -395,4 +395,4 @@ bool once_vthread::is_completed() const noexcept
     return s_->completed.load(std::memory_order_acquire);
 }
 
-} // namespace vth
+} // 命名空间 vth

@@ -70,7 +70,7 @@ private:
     std::thread thread_;
 };
 
-} // namespace detail
-} // namespace vth
+} // 命名空间 detail
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_DETAIL_TIMER_SERVICE_HPP
+#endif

@@ -24,7 +24,7 @@ void register_vthread(const std::weak_ptr<vthread_state>& state);
 
 void report_exception(std::exception_ptr error) noexcept;
 
-} // namespace detail
-} // namespace vth
+} // 命名空间 detail
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_DETAIL_RUNTIME_HPP
+#endif

@@ -33,7 +33,7 @@ struct vthread_state {
     std::atomic<bool> completed{false};
 };
 
-} // namespace detail
-} // namespace vth
+} // 命名空间 detail
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_DETAIL_STATE_HPP
+#endif

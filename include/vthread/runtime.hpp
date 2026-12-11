@@ -3,7 +3,7 @@
 
 /**
  * \file runtime.hpp
- * \brief Global runtime configuration.
+ * \brief 全局运行时配置。
  */
 
 #include <chrono>
@@ -16,51 +16,51 @@
 namespace vth {
 
 /**
- * \brief Process-wide runtime options.
+ * \brief 进程级运行时选项。
  *
- * The options are consumed by init(). If init() is not called, the runtime
- * lazily starts with the defaults below.
+ * 这些选项由 init() 读取；如果未调用 init()，运行时会使用下面的默认值
+ * 懒启动。
  */
 struct runtime_options {
-    /** Number of pool workers; 0 selects a platform-dependent default. */
+    /** 线程池 worker 数量；0 表示由平台决定。 */
     unsigned worker_count = 0;
 
-    /** Pool-level scheduling policy. */
+    /** 线程池级调度策略。 */
     priority_policy policy = priority_policy::aging;
 
-    /** Age at which normal/low jobs are promoted under aging. */
+    /** aging 策略下普通/低优先级任务的提升阈值。 */
     std::chrono::milliseconds aging_threshold{100};
 
     /**
-     * \brief Handler for internal, timer, and detached errors.
+     * \brief 内部错误、timer 错误和 detached 错误的处理函数。
      *
-     * User task exceptions are stored in their future and are not passed to
-     * this handler. If empty, the runtime uses std::terminate.
+     * 用户任务异常存放在对应的 future 中，不会进入此处理器。为空时
+     * 使用 std::terminate。
      */
     std::function<void(std::exception_ptr)> on_error;
 };
 
 /**
- * \brief Initializes the global runtime before its first use.
+ * \brief 在首次使用前初始化全局运行时。
  *
- * \param opts Runtime options.
- * \throws std::logic_error if the runtime was already initialized or started.
- * \note This function is not thread-safe with respect to the first use of the
- * library; call it during startup before creating vthreads or timers.
+ * \param opts 运行时选项。
+ * \throws std::logic_error 运行时已经初始化或已经启动。
+ * \note 本函数与库的首次使用不是线程安全的；应在创建 vthread 或 timer
+ * 之前于启动阶段调用。
  */
 void init(const runtime_options& opts);
 
 /**
- * \brief Stops the timer service and thread pool and rejects new work.
+ * \brief 停止 timer 服务和线程池，并拒绝新任务。
  *
- * Running tasks are allowed to finish. Pending producers are woken and
- * rejected. The runtime is terminal after this call.
+ * 已开始的任务允许完成；等待中的生产者会被唤醒并收到拒绝；调用后运行时
+ * 进入终止状态。
  *
- * \warning Do not call from a pool worker, a timer callback, or a task that is
- * being awaited by shutdown; doing so can deadlock.
+ * \warning 不要在池 worker、timer 回调或被 shutdown 等待的任务中调用，
+ * 否则可能死锁。
  */
 void shutdown();
 
-} // namespace vth
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_RUNTIME_HPP
+#endif

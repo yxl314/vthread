@@ -37,7 +37,7 @@ void default_error_handler(std::exception_ptr)
     std::terminate();
 }
 
-} // namespace
+} // 匿名命名空间
 
 void init_runtime(const runtime_options& opts)
 {
@@ -190,8 +190,8 @@ void report_exception(std::exception_ptr error) noexcept
     }
 }
 
-} // namespace detail
-} // namespace vth
+} // 命名空间 detail
+} // 命名空间 vth
 
 namespace vth {
 
@@ -205,4 +205,4 @@ void shutdown()
     detail::shutdown_runtime();
 }
 
-} // namespace vth
+} // 命名空间 vth

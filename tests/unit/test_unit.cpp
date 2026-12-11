@@ -616,7 +616,7 @@ void test_shutdown_branches()
     CHECK(threw);
 }
 
-} // namespace
+} // 匿名命名空间
 
 int main()
 {

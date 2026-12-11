@@ -1,4 +1,4 @@
-// Example: submit CPU work, collect futures, aggregate on a serial context.
+// 示例：提交 CPU 任务、收集 future，并在串行上下文中聚合结果。
 #include <vthread/vthread.hpp>
 
 #include <atomic>
@@ -14,7 +14,7 @@ long long square(long long value)
     return value * value;
 }
 
-} // namespace
+} // 匿名命名空间
 
 int main()
 {

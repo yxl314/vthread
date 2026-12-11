@@ -50,7 +50,7 @@ private:
     bool stopped_ = false;
 };
 
-} // namespace detail
-} // namespace vth
+} // 命名空间 detail
+} // 命名空间 vth
 
-#endif // VTHREAD_INCLUDE_VTHREAD_DETAIL_THREAD_POOL_HPP
+#endif

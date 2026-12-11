@@ -43,7 +43,7 @@ detail::task make_timer_task(std::weak_ptr<detail::timer_state> weak_state,
         });
 }
 
-} // namespace
+} // 匿名命名空间
 
 timer::timer(duration d, priority p)
     : state_(std::make_shared<detail::timer_state>())
@@ -257,4 +257,4 @@ once_timer::once_timer(duration d, priority p)
 
 once_timer::~once_timer() = default;
 
-} // namespace vth
+} // 命名空间 vth
