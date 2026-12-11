@@ -6,3 +6,5 @@ cmake-build-*/
 *.so
 docs/doxygen/
 coverage-report/
+__pycache__/
+*.pyc
