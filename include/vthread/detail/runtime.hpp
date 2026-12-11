@@ -1,8 +1,8 @@
 #ifndef VTHREAD_INCLUDE_VTHREAD_DETAIL_RUNTIME_HPP
 #define VTHREAD_INCLUDE_VTHREAD_DETAIL_RUNTIME_HPP
 
-#include <exception>
-#include <memory>
+#include <cxx14/error/exception.hpp>
+#include <cxx14/smart_ptr/smart_ptr.hpp>
 
 #include "vthread/detail/state.hpp"
 #include "vthread/detail/thread_pool.hpp"
@@ -15,16 +15,16 @@ namespace detail {
 void init_runtime(const runtime_options& opts);
 void shutdown_runtime();
 void ensure_started();
-bool shutting_down() noexcept;
+bool shutting_down();
 
 thread_pool& pool();
 timer_service& timers();
 
-void register_vthread(const std::weak_ptr<vthread_state>& state);
+void register_vthread(const cxx14::weak_ptr<vthread_state>& state);
 
-void report_exception(std::exception_ptr error) noexcept;
+void report_exception(cxx14::exception_ptr error);
 
-} // 命名空间 detail
-} // 命名空间 vth
+} // namespace detail
+} // namespace vth
 
 #endif

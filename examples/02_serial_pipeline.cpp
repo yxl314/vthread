@@ -1,38 +1,65 @@
-// 示例：有界容量、可优雅关闭的串行事件流水线。
+// 示例：有界容量、可优雅关闭的串行事件流水线（C++98 版）。
 #include <vthread/vthread.hpp>
 
-#include <exception>
+#include <cxx14/container/vector.hpp>
+
 #include <iostream>
-#include <vector>
+
+namespace {
+
+struct empty_call
+{
+    typedef void result_type;
+    void operator()() const {}
+};
+
+struct noop_error
+{
+    typedef void result_type;
+    void operator()(cxx14::exception_ptr) const {}
+};
+
+struct push_value
+{
+    typedef void result_type;
+    cxx14::vector<int>* events;
+    int value;
+    void operator()() const { events->push_back(value); }
+};
+
+} // namespace
 
 int main()
 {
     vth::runtime_options options;
     options.worker_count = 2;
-    options.on_error = [](std::exception_ptr) {};
+    options.on_error = noop_error();
     vth::init(options);
 
     {
         vth::sync_vthread pipeline(vth::priority::normal, 4, 4);
-        std::vector<int> events;
+        cxx14::vector<int> events;
         events.reserve(16);
 
         for (int event = 0; event < 10; ++event) {
-            pipeline.post([&events, event] {
-                events.push_back(event);
-            });
+            push_value body;
+            body.events = &events;
+            body.value = event;
+            pipeline.post(body);
         }
         pipeline.wait();
 
         std::cout << "serial events:";
-        for (int event : events) {
-            std::cout << ' ' << event;
+        for (cxx14::size_t i = 0; i < events.size(); ++i) {
+            std::cout << ' ' << events[i];
         }
         std::cout << '\n';
 
-        auto optional = pipeline.try_post([&events] {
-            events.push_back(99);
-        });
+        push_value optional_body;
+        optional_body.events = &events;
+        optional_body.value = 99;
+        vth::try_post_result<void> optional =
+            pipeline.try_post(optional_body);
         std::cout << "optional event accepted? "
                   << (optional ? "yes" : "no") << '\n';
         if (optional) {
@@ -41,7 +68,7 @@ int main()
         pipeline.wait();
 
         pipeline.close();
-        auto closed = pipeline.try_post([] {});
+        vth::try_post_result<void> closed = pipeline.try_post(empty_call());
         std::cout << "after close, rejected_closed? "
                   << (closed.status == vth::post_status::rejected_closed
                           ? "yes"

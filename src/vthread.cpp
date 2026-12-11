@@ -1,11 +1,45 @@
 #include "vthread/vthread.hpp"
 
-#include <algorithm>
+#include <cxx14/algorithm/algorithm.hpp>
+#include <cxx14/move/move.hpp>
+
+#include <exception>
+#include <stdexcept>
+#include <utility>
 
 namespace vth {
+namespace {
 
-vthread::vthread(priority p, std::size_t capacity, std::size_t try_watermark)
-    : s_(std::make_shared<detail::vthread_state>())
+struct canceled_pred
+{
+    const detail::vthread_state* state;
+    bool operator()() const
+    {
+        return state->closed || state->canceled ||
+               state->pending < state->capacity || detail::shutting_down();
+    }
+};
+
+struct idle_pred
+{
+    const detail::vthread_state* state;
+    bool operator()() const
+    {
+        return state->pending == 0 || detail::shutting_down();
+    }
+};
+
+struct running_pred
+{
+    const detail::vthread_state* state;
+    bool operator()() const { return state->running == 0; }
+};
+
+} // namespace
+
+vthread::vthread(priority::value p, cxx14::size_t capacity,
+                 cxx14::size_t try_watermark)
+    : s_(cxx14::make_shared<detail::vthread_state>())
 {
     if (capacity < 1) {
         throw std::invalid_argument("vthread capacity must be >= 1");
@@ -19,7 +53,7 @@ vthread::vthread(priority p, std::size_t capacity, std::size_t try_watermark)
 
     s_->capacity = capacity;
     s_->try_watermark = try_watermark;
-    s_->prio.store(p, std::memory_order_release);
+    s_->prio.store(detail::priority_to_int(p));
 
     detail::ensure_started();
     detail::register_vthread(s_);
@@ -30,14 +64,16 @@ vthread::~vthread()
     close();
     cancel();
 
-    std::unique_lock<std::mutex> lock(s_->mutex);
-    s_->run_cv.wait(lock, [this] { return s_->running == 0; });
+    cxx14::unique_lock<cxx14::mutex> lock(s_->mutex);
+    running_pred pred;
+    pred.state = s_.get();
+    s_->run_cv.wait(lock, pred);
 }
 
-bool vthread::submit_task(detail::task t)
+bool vthread::submit_task(detail::task& t)
 {
     try {
-        if (!enqueue(std::move(t))) {
+        if (!enqueue(t)) {
             on_enqueue_failed();
             release();
             return false;
@@ -51,23 +87,21 @@ bool vthread::submit_task(detail::task t)
     }
 }
 
-post_status vthread::reserve(bool blocking)
+post_status::value vthread::reserve(bool blocking)
 {
     if (detail::shutting_down()) {
         return post_status::rejected_closed;
     }
 
-    std::unique_lock<std::mutex> lock(s_->mutex);
+    cxx14::unique_lock<cxx14::mutex> lock(s_->mutex);
     if (s_->closed || s_->canceled) {
         return post_status::rejected_closed;
     }
 
     if (blocking) {
-        s_->space_cv.wait(lock, [this] {
-            return s_->closed || s_->canceled ||
-                   s_->pending < s_->capacity ||
-                   detail::shutting_down();
-        });
+        canceled_pred pred;
+        pred.state = s_.get();
+        s_->space_cv.wait(lock, pred);
         if (s_->closed || s_->canceled || detail::shutting_down()) {
             return post_status::rejected_closed;
         }
@@ -82,8 +116,7 @@ post_status vthread::reserve(bool blocking)
 void vthread::release()
 {
     {
-        std::lock_guard<std::mutex> lock(s_->mutex);
-        // shutdown 可能把 queued 部分提前合并掉，这里保护并发失败路径。
+        cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
         if (s_->pending > 0) {
             --s_->pending;
         }
@@ -96,17 +129,17 @@ void vthread::release()
 
 void vthread::close()
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
     s_->closed = true;
     s_->space_cv.notify_all();
 }
 
 void vthread::cancel()
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
     s_->canceled = true;
 
-    const std::size_t queued = s_->queue.size();
+    const cxx14::size_t queued = s_->queue.size();
     s_->queue.clear();
     s_->pending -= queued;
 
@@ -117,52 +150,59 @@ void vthread::cancel()
 
 void vthread::wait()
 {
-    std::unique_lock<std::mutex> lock(s_->mutex);
-    s_->idle_cv.wait(lock, [this] {
-        return s_->pending == 0 || detail::shutting_down();
-    });
+    cxx14::unique_lock<cxx14::mutex> lock(s_->mutex);
+    idle_pred pred;
+    pred.state = s_.get();
+    s_->idle_cv.wait(lock, pred);
 }
 
-std::size_t vthread::capacity() const
+cxx14::size_t vthread::capacity() const
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
     return s_->capacity;
 }
 
-std::size_t vthread::try_watermark() const
+cxx14::size_t vthread::try_watermark() const
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
     return s_->try_watermark;
 }
 
-std::size_t vthread::pending() const
+cxx14::size_t vthread::pending() const
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
     return s_->pending;
 }
 
-sync_vthread::sync_vthread(priority p,
-                           std::size_t capacity,
-                           std::size_t try_watermark)
+sync_vthread::sync_vthread(priority::value p, cxx14::size_t capacity,
+                           cxx14::size_t try_watermark)
     : vthread(p, capacity, try_watermark)
 {
 }
 
-bool sync_vthread::enqueue(detail::task t)
+struct sync_vthread::drain_body
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
+    cxx14::shared_ptr<detail::vthread_state> state;
+    void operator()() const { sync_vthread::drain(state); }
+};
+
+bool sync_vthread::enqueue(detail::task& t)
+{
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
     if (s_->closed || s_->canceled) {
         return false;
     }
 
-    s_->queue.push_back(std::move(t));
+    s_->queue.push_back(cxx14::move(t));
 
     if (!s_->draining) {
         s_->draining = true;
         try {
+            drain_body body;
+            body.state = s_;
+            detail::task next(body);
             const bool accepted = detail::pool().post(
-                s_->prio.load(std::memory_order_acquire),
-                detail::task([state = s_] { drain(state); }));
+                detail::int_to_priority(s_->prio.load()), next);
             if (!accepted) {
                 s_->queue.pop_back();
                 s_->draining = false;
@@ -178,10 +218,10 @@ bool sync_vthread::enqueue(detail::task t)
     return true;
 }
 
-bool sync_vthread::try_post_if_idle(detail::task t)
+bool sync_vthread::try_post_if_idle(detail::task& t)
 {
     {
-        std::lock_guard<std::mutex> lock(s_->mutex);
+        cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
         if (s_->closed || s_->canceled || s_->pending != 0) {
             return false;
         }
@@ -190,7 +230,7 @@ bool sync_vthread::try_post_if_idle(detail::task t)
 
     bool accepted = false;
     try {
-        accepted = enqueue(std::move(t));
+        accepted = enqueue(t);
     } catch (...) {
         release();
         throw;
@@ -202,13 +242,14 @@ bool sync_vthread::try_post_if_idle(detail::task t)
     return accepted;
 }
 
-void sync_vthread::drain(const std::shared_ptr<detail::vthread_state>& state)
+void sync_vthread::drain(
+    const cxx14::shared_ptr<detail::vthread_state>& state)
 {
     for (int budget = 0; budget < 64; ++budget) {
         detail::task t;
 
         {
-            std::lock_guard<std::mutex> lock(state->mutex);
+            cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
             if (state->canceled || state->queue.empty()) {
                 state->draining = false;
                 if (state->pending == 0) {
@@ -220,7 +261,7 @@ void sync_vthread::drain(const std::shared_ptr<detail::vthread_state>& state)
                 return;
             }
 
-            t = std::move(state->queue.front());
+            t = cxx14::move(state->queue.front());
             state->queue.pop_front();
             ++state->running;
         }
@@ -228,11 +269,11 @@ void sync_vthread::drain(const std::shared_ptr<detail::vthread_state>& state)
         try {
             t();
         } catch (...) {
-            detail::report_exception(std::current_exception());
+            detail::report_exception(cxx14::current_exception());
         }
 
         {
-            std::lock_guard<std::mutex> lock(state->mutex);
+            cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
             --state->running;
             --state->pending;
             state->space_cv.notify_one();
@@ -247,17 +288,19 @@ void sync_vthread::drain(const std::shared_ptr<detail::vthread_state>& state)
 
     bool accepted = false;
     try {
+        drain_body body;
+        body.state = state;
+        detail::task next(body);
         accepted = detail::pool().post(
-            state->prio.load(std::memory_order_acquire),
-            detail::task([state] { drain(state); }));
+            detail::int_to_priority(state->prio.load()), next);
     } catch (...) {
         accepted = false;
     }
 
     if (!accepted) {
-        std::lock_guard<std::mutex> lock(state->mutex);
+        cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
         state->canceled = true;
-        const std::size_t queued = state->queue.size();
+        const cxx14::size_t queued = state->queue.size();
         state->queue.clear();
         state->pending -= queued;
         state->draining = false;
@@ -267,60 +310,34 @@ void sync_vthread::drain(const std::shared_ptr<detail::vthread_state>& state)
     }
 }
 
-async_vthread::async_vthread(priority p,
-                             std::size_t capacity,
-                             std::size_t try_watermark)
-    : vthread(p, capacity, try_watermark)
-{
-}
+namespace {
 
-bool async_vthread::enqueue(detail::task t)
+struct async_body
 {
+    cxx14::shared_ptr<detail::vthread_state> state;
+    detail::task task;
+
+    async_body(const cxx14::shared_ptr<detail::vthread_state>& s,
+               const cxx14::tag<detail::task>& t)
+        : state(s), task(t)
     {
-        std::lock_guard<std::mutex> lock(s_->mutex);
-        if (s_->closed || s_->canceled) {
-            return false;
-        }
     }
 
-    auto state = s_;
-    detail::task wrapper(
-        [state, task = std::move(t)]() mutable {
-            bool run = false;
-            {
-                std::lock_guard<std::mutex> lock(state->mutex);
-                if (!state->canceled) {
-                    ++state->running;
-                    run = true;
-                } else {
-                    // runtime shutdown 可能已经把 queued 计数合并到 running。
-                    if (state->pending > 0) {
-                        --state->pending;
-                    }
-                    state->space_cv.notify_one();
-                    if (state->pending == 0) {
-                        state->idle_cv.notify_all();
-                    }
-                    if (state->running == 0) {
-                        state->run_cv.notify_all();
-                    }
-                }
-            }
+    async_body(const cxx14::tag<async_body>& other)
+        : state(other.get().state),
+          task(cxx14::move(other.get().task))
+    {
+    }
 
-            if (!run) {
-                return;
-            }
-
-            try {
-                task();
-            } catch (...) {
-                detail::report_exception(std::current_exception());
-            }
-
-            {
-                std::lock_guard<std::mutex> lock(state->mutex);
-                --state->running;
-                // shutdown 期间 pending 可能已被收敛到 running。
+    void operator()()
+    {
+        bool run = false;
+        {
+            cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
+            if (!state->canceled) {
+                ++state->running;
+                run = true;
+            } else {
                 if (state->pending > 0) {
                     --state->pending;
                 }
@@ -332,76 +349,145 @@ bool async_vthread::enqueue(detail::task t)
                     state->run_cv.notify_all();
                 }
             }
-        });
+        }
 
-    return detail::pool().post(
-        s_->prio.load(std::memory_order_acquire), std::move(wrapper));
-}
+        if (!run) {
+            return;
+        }
 
-once_vthread::once_vthread()
-    : sync_vthread(priority::normal, 1, 1)
+        try {
+            task();
+        } catch (...) {
+            detail::report_exception(cxx14::current_exception());
+        }
+
+        {
+            cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
+            --state->running;
+            if (state->pending > 0) {
+                --state->pending;
+            }
+            state->space_cv.notify_one();
+            if (state->pending == 0) {
+                state->idle_cv.notify_all();
+            }
+            if (state->running == 0) {
+                state->run_cv.notify_all();
+            }
+        }
+    }
+};
+
+} // namespace
+
+async_vthread::async_vthread(priority::value p, cxx14::size_t capacity,
+                             cxx14::size_t try_watermark)
+    : vthread(p, capacity, try_watermark)
 {
 }
 
-post_status once_vthread::reserve(bool blocking)
+bool async_vthread::enqueue(detail::task& t)
+{
+    {
+        cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
+        if (s_->closed || s_->canceled) {
+            return false;
+        }
+    }
+
+    async_body body(s_, cxx14::move(t));
+    detail::task wrapped(cxx14::move(body));
+    return detail::pool().post(
+        detail::int_to_priority(s_->prio.load()), wrapped);
+}
+
+once_vthread::once_vthread()
+    : sync_vthread(priority::normal, 1, 1), state_(once_unused)
+{
+}
+
+post_status::value once_vthread::reserve(bool blocking)
 {
     (void)blocking;
     if (detail::shutting_down()) {
         return post_status::rejected_closed;
     }
 
-    std::lock_guard<std::mutex> lock(s_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
     if (s_->closed || s_->canceled) {
         return post_status::rejected_closed;
     }
-    if (state_ != once_state::unused) {
+    if (state_ != once_unused) {
         return post_status::rejected_used;
     }
 
-    state_ = once_state::reserved;
+    state_ = once_reserved;
     ++s_->pending;
     return post_status::accepted;
 }
 
-void once_vthread::on_enqueued() noexcept
+void once_vthread::on_enqueued()
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
-    state_ = once_state::submitted;
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
+    state_ = once_submitted;
 }
 
-void once_vthread::on_enqueue_failed() noexcept
+void once_vthread::on_enqueue_failed()
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
-    if (state_ == once_state::reserved) {
-        state_ = once_state::unused;
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
+    if (state_ == once_reserved) {
+        state_ = once_unused;
     }
 }
 
-bool once_vthread::enqueue(detail::task t)
-{
-    auto state = s_;
-    detail::task wrapped(
-        [state, task = std::move(t)]() mutable {
-            try {
-                task();
-            } catch (...) {
-                detail::report_exception(std::current_exception());
-            }
-            state->completed.store(true, std::memory_order_release);
-        });
+namespace {
 
-    return sync_vthread::enqueue(std::move(wrapped));
+struct once_body
+{
+    cxx14::shared_ptr<detail::vthread_state> state;
+    detail::task task;
+
+    once_body(const cxx14::shared_ptr<detail::vthread_state>& s,
+              const cxx14::tag<detail::task>& t)
+        : state(s), task(t)
+    {
+    }
+
+    once_body(const cxx14::tag<once_body>& other)
+        : state(other.get().state),
+          task(cxx14::move(other.get().task))
+    {
+    }
+
+    void operator()()
+    {
+        try {
+            task();
+        } catch (...) {
+            detail::report_exception(cxx14::current_exception());
+        }
+        state->completed.store(true);
+    }
+};
+
+} // namespace
+
+bool once_vthread::enqueue(detail::task& t)
+{
+    once_body body(s_, cxx14::move(t));
+    detail::task wrapped(cxx14::move(body));
+    return sync_vthread::enqueue(wrapped);
 }
 
 bool once_vthread::is_submitted() const
 {
-    std::lock_guard<std::mutex> lock(s_->mutex);
-    return state_ == once_state::submitted;
+    cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
+    return state_ == once_submitted;
 }
 
-bool once_vthread::is_completed() const noexcept
+bool once_vthread::is_completed() const
 {
-    return s_->completed.load(std::memory_order_acquire);
+    return s_->completed.load();
 }
 
-} // 命名空间 vth
+} // namespace vth

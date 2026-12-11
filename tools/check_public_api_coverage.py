@@ -23,41 +23,39 @@ PUBLIC_HEADERS = {
 # 公开成员函数/构造函数的源码行范围（含首尾）。
 PUBLIC_SOURCE_RANGES = {
     "src/vthread.cpp": [
-        (28, 35),    # ~vthread
-        (97, 102),   # close
-        (104, 116),  # cancel
-        (118, 124),  # wait
-        (126, 130),  # capacity
-        (132, 136),  # try_watermark
-        (138, 142),  # pending
-        (144, 149),  # sync_vthread 构造函数
-        (270, 275),  # async_vthread 构造函数
-        (341, 344),  # once_vthread 构造函数
-        (396, 400),  # is_submitted
-        (402, 405),  # is_completed
+        (40, 60),    # vthread 构造函数
+        (62, 71),    # ~vthread
+        (130, 135),  # close
+        (137, 149),  # cancel
+        (151, 157),  # wait
+        (159, 163),  # capacity
+        (165, 169),  # try_watermark
+        (171, 175),  # pending
+        (177, 187),  # sync_vthread 构造函数
+        (383, 387),  # async_vthread 构造函数
+        (404, 407),  # once_vthread 构造函数
+        (482, 486),  # is_submitted
+        (488, 492),  # is_completed
     ],
     "src/timer.cpp": [
-        (79, 87),    # timer 构造函数
-        (89, 95),    # ~timer
-        (97, 125),   # set_interval
-        (127, 131),  # interval
-        (133, 136),  # set_priority
-        (138, 141),  # get_priority
-        (143, 158),  # start
-        (160, 178),  # start(duration)
-        (180, 185),  # stop
-        (187, 195),  # is_active
-        (197, 212),  # remaining
-        (232, 242),  # sync_timer 构造函数
-        (244, 244),  # ~sync_timer
-        (246, 254),  # async_timer 构造函数
-        (256, 256),  # ~async_timer
-        (258, 262),  # once_timer 构造函数
-        (264, 264),  # ~once_timer
+        (113, 121),  # timer 构造函数
+        (123, 131),  # ~timer
+        (133, 162),  # set_interval
+        (164, 168),  # interval
+        (170, 173),  # set_priority
+        (175, 178),  # get_priority
+        (180, 195),  # start
+        (197, 215),  # start(duration)
+        (217, 222),  # stop
+        (224, 232),  # is_active
+        (234, 253),  # remaining
+        (272, 277),  # sync_timer 构造函数
+        (279, 282),  # async_timer 构造函数
+        (284, 287),  # once_timer 构造函数
     ],
     "src/runtime.cpp": [
-        (198, 201),  # init
-        (203, 206),  # shutdown
+        (213, 216),  # init
+        (218, 221),  # shutdown
     ],
 }
 
@@ -111,7 +109,15 @@ def main() -> int:
     total = 0
     covered = 0
     for header in PUBLIC_HEADERS:
+        header_path = repo / header
+        header_lines = (header_path.read_text(encoding="utf-8").splitlines()
+                        if header_path.exists() else [])
         for number, executed in sorted(lines.get(header, {}).items()):
+            text = header_lines[number - 1].strip() \
+                if 0 < number <= len(header_lines) else ""
+            # 结构行（单独的花括号/空行）不计入公开 API 行覆盖统计。
+            if text in ("", "{", "}", "};"):
+                continue
             total += 1
             if executed:
                 covered += 1

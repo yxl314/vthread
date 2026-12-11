@@ -1,12 +1,13 @@
 # 示例
 
 这些程序用于演示 vthread/timer 的典型用法，不是测试。每个示例都可以独立运行。
+（`port/cxx98` 分支已全部改为 C++98 + cxx14 等效件；回调为带 `result_type` 的 functor。）
 
 ## 构建
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+cmake --build build -j1
 ```
 
 示例程序位于 `build/examples/`：
@@ -23,7 +24,7 @@ cmake --build build -j
 演示：
 
 - `async_vthread` 并行执行 CPU 任务；
-- `post()` 返回 `std::future`，用 `get()` 收集结果；
+- `post()` 返回 `cxx14::future`，用 `get()` 收集结果（C++98 回调为 functor）；
 - `sync_vthread` 串行聚合结果；
 - `once_vthread` 只允许一次总结提交，第二次 `try_post()` 被拒绝。
 

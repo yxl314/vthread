@@ -1,97 +1,133 @@
 #include "vthread/timer.hpp"
 
-#include <algorithm>
+#include <cxx14/algorithm/algorithm.hpp>
+#include <cxx14/chrono/chrono.hpp>
+#include <cxx14/move/move.hpp>
+#include <cxx14/utility/utility.hpp>
+
 #include <exception>
 #include <stdexcept>
-#include <utility>
 
 #include "vthread/detail/runtime.hpp"
 
 namespace vth {
 namespace {
 
-detail::task make_timer_task(std::weak_ptr<detail::timer_state> weak_state,
-                             std::uint64_t generation)
+struct timer_body
 {
-    return detail::task(
-        [weak_state, generation]() mutable {
-            std::shared_ptr<detail::timer_state> state = weak_state.lock();
-            if (!state) {
+    cxx14::weak_ptr<detail::timer_state> weak_state;
+    cxx14::uint64_t generation;
+
+    timer_body(const cxx14::weak_ptr<detail::timer_state>& s,
+               cxx14::uint64_t g)
+        : weak_state(s), generation(g)
+    {
+    }
+
+    void operator()()
+    {
+        cxx14::shared_ptr<detail::timer_state> state = weak_state.lock();
+        if (!state) {
+            return;
+        }
+
+        {
+            cxx14::unique_lock<cxx14::mutex> lock(state->mutex);
+            if (state->generation != generation) {
                 return;
             }
+            ++state->running;
+        }
 
-            {
-                std::unique_lock<std::mutex> lock(state->mutex);
-                if (state->generation != generation) {
-                    return;
-                }
-                ++state->running;
+        try {
+            if (state->callback) {
+                (*state->callback)();
             }
+        } catch (...) {
+            detail::report_exception(cxx14::current_exception());
+        }
 
-            try {
-                if (state->callback) {
-                    (*state->callback)();
-                }
-            } catch (...) {
-                detail::report_exception(std::current_exception());
-            }
+        {
+            cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
+            --state->running;
+            state->cv.notify_all();
+        }
+    }
+};
 
-            {
-                std::lock_guard<std::mutex> lock(state->mutex);
-                --state->running;
-                state->cv.notify_all();
-            }
-        });
-}
-
-void dispatch_async(std::shared_ptr<detail::timer_state> state,
-                    std::uint64_t generation)
+void dispatch_async(cxx14::shared_ptr<detail::timer_state> state,
+                    cxx14::uint64_t generation)
 {
     try {
-        const priority prio =
-            state->prio.load(std::memory_order_acquire);
-        detail::task callback =
-            make_timer_task(std::weak_ptr<detail::timer_state>(state),
-                            generation);
-        detail::pool().post(prio, std::move(callback));
+        const priority::value prio =
+            detail::int_to_priority(state->prio.load());
+        timer_body body(cxx14::weak_ptr<detail::timer_state>(state),
+                        generation);
+        detail::task t(body);
+        detail::pool().post(prio, t);
     } catch (...) {
-        detail::report_exception(std::current_exception());
+        detail::report_exception(cxx14::current_exception());
     }
 }
 
-} // 匿名命名空间
+struct async_fire
+{
+    void operator()(cxx14::shared_ptr<detail::timer_state> state,
+                    cxx14::uint64_t generation) const
+    {
+        dispatch_async(state, generation);
+    }
+};
 
-void sync_timer::dispatch(std::shared_ptr<sync_vthread> worker,
-                          std::shared_ptr<detail::timer_state> state,
-                          std::uint64_t generation)
+} // namespace
+
+struct sync_timer::fire_body
+{
+    cxx14::shared_ptr<sync_vthread> worker;
+
+    explicit fire_body(const cxx14::shared_ptr<sync_vthread>& w) : worker(w) {}
+
+    void operator()(cxx14::shared_ptr<detail::timer_state> state,
+                    cxx14::uint64_t generation) const
+    {
+        sync_timer::dispatch(worker, state, generation);
+    }
+};
+
+void sync_timer::dispatch(cxx14::shared_ptr<sync_vthread> worker,
+                          cxx14::shared_ptr<detail::timer_state> state,
+                          cxx14::uint64_t generation)
 {
     try {
         worker->set_priority(
-            state->prio.load(std::memory_order_acquire));
-        worker->try_post_if_idle(
-            make_timer_task(std::weak_ptr<detail::timer_state>(state),
-                            generation));
+            detail::int_to_priority(state->prio.load()));
+        timer_body body(cxx14::weak_ptr<detail::timer_state>(state),
+                        generation);
+        detail::task t(body);
+        worker->try_post_if_idle(t);
     } catch (...) {
-        detail::report_exception(std::current_exception());
+        detail::report_exception(cxx14::current_exception());
     }
 }
 
-timer::timer(duration d, priority p)
-    : state_(std::make_shared<detail::timer_state>())
+timer::timer(duration d, priority::value p)
+    : state_(cxx14::make_shared<detail::timer_state>())
 {
     if (d.count() <= 0) {
         throw std::invalid_argument("timer interval must be > 0");
     }
     state_->interval = d;
-    state_->prio.store(p, std::memory_order_release);
+    state_->prio.store(detail::priority_to_int(p));
 }
 
 timer::~timer()
 {
     stop();
 
-    std::unique_lock<std::mutex> lock(state_->mutex);
-    state_->cv.wait(lock, [this] { return state_->running == 0; });
+    cxx14::unique_lock<cxx14::mutex> lock(state_->mutex);
+    while (state_->running != 0) {
+        state_->cv.wait(lock);
+    }
 }
 
 void timer::set_interval(duration d)
@@ -101,7 +137,7 @@ void timer::set_interval(duration d)
     }
 
     if (detail::shutting_down()) {
-        std::lock_guard<std::mutex> lock(state_->mutex);
+        cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->interval = d;
         state_->active = false;
         ++state_->generation;
@@ -110,11 +146,12 @@ void timer::set_interval(duration d)
 
     bool restart = false;
     {
-        std::lock_guard<std::mutex> lock(state_->mutex);
+        cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->interval = d;
         if (state_->active) {
             ++state_->generation;
-            state_->deadline = std::chrono::steady_clock::now() + d;
+            state_->deadline =
+                cxx14::chrono::steady_clock::now() + d;
             restart = true;
         }
     }
@@ -126,18 +163,18 @@ void timer::set_interval(duration d)
 
 timer::duration timer::interval() const
 {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
     return state_->interval;
 }
 
-void timer::set_priority(priority p) noexcept
+void timer::set_priority(priority::value p)
 {
-    state_->prio.store(p, std::memory_order_release);
+    state_->prio.store(detail::priority_to_int(p));
 }
 
-priority timer::get_priority() const noexcept
+priority::value timer::get_priority() const
 {
-    return state_->prio.load(std::memory_order_acquire);
+    return detail::int_to_priority(state_->prio.load());
 }
 
 void timer::start()
@@ -147,10 +184,10 @@ void timer::start()
     }
 
     {
-        std::lock_guard<std::mutex> lock(state_->mutex);
+        cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         ++state_->generation;
         state_->active = true;
-        state_->deadline = std::chrono::steady_clock::now() +
+        state_->deadline = cxx14::chrono::steady_clock::now() +
                            state_->interval;
     }
 
@@ -167,11 +204,11 @@ void timer::start(duration d)
     }
 
     {
-        std::lock_guard<std::mutex> lock(state_->mutex);
+        cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->interval = d;
         ++state_->generation;
         state_->active = true;
-        state_->deadline = std::chrono::steady_clock::now() + d;
+        state_->deadline = cxx14::chrono::steady_clock::now() + d;
     }
 
     schedule_state();
@@ -179,7 +216,7 @@ void timer::start(duration d)
 
 void timer::stop()
 {
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
     state_->active = false;
     ++state_->generation;
 }
@@ -190,7 +227,7 @@ bool timer::is_active() const
         return false;
     }
 
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
     return state_->active;
 }
 
@@ -200,21 +237,22 @@ timer::duration timer::remaining() const
         return duration(0);
     }
 
-    std::lock_guard<std::mutex> lock(state_->mutex);
+    cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
     if (!state_->active) {
         return duration(0);
     }
 
-    const auto now = std::chrono::steady_clock::now();
-    return std::max(
-        duration(0),
-        std::chrono::duration_cast<duration>(state_->deadline - now));
+    const cxx14::chrono::steady_clock::time_point now =
+        cxx14::chrono::steady_clock::now();
+    const duration left = cxx14::chrono::duration_cast<duration>(
+        state_->deadline - now);
+    return cxx14::max(duration(0), left);
 }
 
-void timer::set_callback(std::shared_ptr<detail::task> callback)
+void timer::set_callback(cxx14::shared_ptr<detail::task> callback)
 {
-    std::lock_guard<std::mutex> lock(state_->mutex);
-    state_->callback = std::move(callback);
+    cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
+    state_->callback = callback;
 }
 
 void timer::schedule_state()
@@ -222,45 +260,27 @@ void timer::schedule_state()
     try {
         detail::timers().schedule(state_);
     } catch (...) {
-        std::lock_guard<std::mutex> lock(state_->mutex);
+        cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->active = false;
         throw;
     }
 }
 
-
-sync_timer::sync_timer(duration d, priority p)
+sync_timer::sync_timer(duration d, priority::value p)
     : timer(d, p),
-      worker_(std::make_shared<sync_vthread>(p, 1, 1))
+      worker_(cxx14::make_shared<sync_vthread>(p, 1, 1))
 {
-    auto worker = worker_;
-    state_->fire =
-        [worker](std::shared_ptr<detail::timer_state> state,
-                 std::uint64_t generation) {
-            sync_timer::dispatch(worker, std::move(state), generation);
-        };
+    state_->fire = fire_body(worker_);
 }
 
-sync_timer::~sync_timer() = default;
-
-async_timer::async_timer(duration d, priority p)
-    : timer(d, p)
+async_timer::async_timer(duration d, priority::value p) : timer(d, p)
 {
-    state_->fire =
-        [](std::shared_ptr<detail::timer_state> state,
-           std::uint64_t generation) {
-            dispatch_async(std::move(state), generation);
-        };
+    state_->fire = async_fire();
 }
 
-async_timer::~async_timer() = default;
-
-once_timer::once_timer(duration d, priority p)
-    : sync_timer(d, p)
+once_timer::once_timer(duration d, priority::value p) : sync_timer(d, p)
 {
     state_->repeating = false;
 }
 
-once_timer::~once_timer() = default;
-
-} // 命名空间 vth
+} // namespace vth

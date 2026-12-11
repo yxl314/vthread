@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.13)
 project(vthread LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 98)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -106,7 +106,18 @@ target_include_directories(vthread PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
-target_compile_features(vthread PUBLIC cxx_std_14)
+
+# C++98 移植：cxx14 等效库（header-only）。默认指向同级 cxx14-on-cxx98，
+# 可用 -DVTHREAD_CXX14_INCLUDE_DIR=... 覆盖。
+if(NOT DEFINED VTHREAD_CXX14_INCLUDE_DIR)
+    set(VTHREAD_CXX14_INCLUDE_DIR
+        "${CMAKE_CURRENT_SOURCE_DIR}/../cxx14-on-cxx98/include")
+endif()
+if(NOT EXISTS "${VTHREAD_CXX14_INCLUDE_DIR}/cxx14/cxx14.hpp")
+    message(FATAL_ERROR
+        "cxx14 头目录无效：${VTHREAD_CXX14_INCLUDE_DIR}（请设置 VTHREAD_CXX14_INCLUDE_DIR）")
+endif()
+target_include_directories(vthread SYSTEM PUBLIC "${VTHREAD_CXX14_INCLUDE_DIR}")
 
 find_package(Threads REQUIRED)
 target_link_libraries(vthread PUBLIC Threads::Threads)

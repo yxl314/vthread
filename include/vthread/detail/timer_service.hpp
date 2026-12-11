@@ -1,16 +1,15 @@
 #ifndef VTHREAD_INCLUDE_VTHREAD_DETAIL_TIMER_SERVICE_HPP
 #define VTHREAD_INCLUDE_VTHREAD_DETAIL_TIMER_SERVICE_HPP
 
-#include <chrono>
-#include <atomic>
-#include <condition_variable>
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <mutex>
-#include <queue>
-#include <thread>
-#include <vector>
+#include <cxx14/atomic/atomic.hpp>
+#include <cxx14/chrono/chrono.hpp>
+#include <cxx14/concurrency/condition_variable.hpp>
+#include <cxx14/concurrency/mutex.hpp>
+#include <cxx14/concurrency/thread.hpp>
+#include <cxx14/container/priority_queue.hpp>
+#include <cxx14/container/vector.hpp>
+#include <cxx14/functional/function.hpp>
+#include <cxx14/smart_ptr/smart_ptr.hpp>
 
 #include "vthread/detail/task.hpp"
 #include "vthread/priority.hpp"
@@ -18,59 +17,76 @@
 namespace vth {
 namespace detail {
 
-struct timer_state {
-    std::mutex mutex;
-    std::condition_variable cv;
+struct timer_state
+{
+    cxx14::mutex mutex;
+    cxx14::condition_variable cv;
 
-    std::chrono::steady_clock::time_point deadline;
-    std::chrono::milliseconds interval{0};
-    std::uint64_t generation = 0;
+    cxx14::chrono::steady_clock::time_point deadline;
+    cxx14::chrono::milliseconds interval;
+    cxx14::uint64_t generation;
 
-    bool active = false;
-    bool repeating = true;
-    std::atomic<priority> prio{priority::normal};
-    std::size_t running = 0;
+    bool active;
+    bool repeating;
+    cxx14::atomic<int> prio;
+    cxx14::size_t running;
 
-    std::shared_ptr<detail::task> callback;
-    std::function<void(std::shared_ptr<timer_state>, std::uint64_t)> fire;
+    cxx14::shared_ptr<detail::task> callback;
+    cxx14::function<void(cxx14::shared_ptr<timer_state>, cxx14::uint64_t)> fire;
+
+    timer_state()
+        : deadline(), interval(0), generation(0), active(false),
+          repeating(true), prio(static_cast<int>(priority::normal)), running(0)
+    {
+    }
 };
 
-class timer_service {
+class timer_service
+{
 public:
     timer_service();
     ~timer_service();
 
-    timer_service(const timer_service&) = delete;
-    timer_service& operator=(const timer_service&) = delete;
-
-    void schedule(std::shared_ptr<timer_state> state);
+    void schedule(cxx14::shared_ptr<timer_state> state);
     void shutdown();
 
 private:
-    struct entry {
-        std::chrono::steady_clock::time_point when;
-        std::weak_ptr<timer_state> state;
-        std::uint64_t generation;
+    timer_service(const timer_service&);
+    timer_service& operator=(const timer_service&);
+
+    struct entry
+    {
+        cxx14::chrono::steady_clock::time_point when;
+        cxx14::weak_ptr<timer_state> state;
+        cxx14::uint64_t generation;
     };
 
-    struct entry_cmp {
+    struct entry_cmp
+    {
         bool operator()(const entry& a, const entry& b) const
         {
             return a.when > b.when;
         }
     };
 
-    void run();
-    void schedule_locked(const std::shared_ptr<timer_state>& state);
+    struct runner
+    {
+        timer_service* service;
+        explicit runner(timer_service* s) : service(s) {}
+        void operator()() const { service->run(); }
+    };
 
-    std::mutex mutex_;
-    std::condition_variable cv_;
-    std::priority_queue<entry, std::vector<entry>, entry_cmp> heap_;
-    bool stopped_ = false;
-    std::thread thread_;
+    void run();
+    void schedule_locked(const cxx14::shared_ptr<timer_state>& state);
+
+    cxx14::mutex mutex_;
+    cxx14::condition_variable cv_;
+    cxx14::priority_queue<entry, cxx14::vector<entry>, entry_cmp> heap_;
+    bool stopped_;
+    cxx14::thread thread_;
 };
 
-} // 命名空间 detail
-} // 命名空间 vth
+} // namespace detail
+} // namespace vth
 
 #endif

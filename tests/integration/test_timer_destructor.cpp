@@ -1,48 +1,81 @@
 #include <vthread/timer.hpp>
 #include <vthread/vthread.hpp>
 
-#include <atomic>
-#include <chrono>
+#include <cxx14/atomic/atomic.hpp>
+#include <cxx14/chrono/chrono.hpp>
+#include <cxx14/concurrency/future.hpp>
+#include <cxx14/concurrency/thread.hpp>
+#include <cxx14/smart_ptr/smart_ptr.hpp>
+
 #include <exception>
-#include <future>
 #include <iostream>
-#include <memory>
-#include <thread>
+
+namespace {
+
+struct noop_error
+{
+    typedef void result_type;
+    void operator()(cxx14::exception_ptr) const {}
+};
+
+struct started_and_wait
+{
+    typedef void result_type;
+    cxx14::promise<void>* started;
+    cxx14::future<void>* gate;
+    void operator()() const
+    {
+        started->set_value();
+        gate->wait();
+    }
+};
+
+struct destroy_timer
+{
+    typedef void result_type;
+    cxx14::unique_ptr<vth::sync_loop_timer>* timer;
+    cxx14::atomic<bool>* destroyed;
+    void operator()() const
+    {
+        timer->reset(static_cast<vth::sync_loop_timer*>(0));
+        destroyed->store(true);
+    }
+};
+
+} // namespace
 
 int main()
 {
     vth::runtime_options options;
     options.worker_count = 2;
-    options.on_error = [](std::exception_ptr) {};
+    options.on_error = noop_error();
     vth::init(options);
 
-    std::promise<void> started;
-    std::future<void> started_future = started.get_future();
-    std::promise<void> gate;
-    std::future<void> gate_future = gate.get_future();
+    cxx14::promise<void> started;
+    cxx14::future<void> started_future = started.get_future();
+    cxx14::promise<void> gate;
+    cxx14::future<void> gate_future = gate.get_future();
 
-    std::unique_ptr<vth::sync_loop_timer> timer(
-        new vth::sync_loop_timer(
-            std::chrono::milliseconds(5),
-            [&started, &gate_future] {
-                started.set_value();
-                gate_future.wait();
-            }));
+    started_and_wait body;
+    body.started = &started;
+    body.gate = &gate_future;
+    cxx14::unique_ptr<vth::sync_loop_timer> timer(
+        new vth::sync_loop_timer(cxx14::chrono::milliseconds(5), body));
 
     timer->start();
     started_future.wait();
 
-    std::atomic<bool> destroyed{false};
-    std::thread destroyer([&timer, &destroyed] {
-        timer.reset();
-        destroyed.store(true);
-    });
+    cxx14::atomic<bool> destroyed(false);
+    destroy_timer destroyer;
+    destroyer.timer = &timer;
+    destroyer.destroyed = &destroyed;
+    cxx14::thread destroy_thread(destroyer);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    cxx14::this_thread::sleep_for(cxx14::chrono::milliseconds(50));
     const bool waited_for_callback = !destroyed.load();
 
     gate.set_value();
-    destroyer.join();
+    destroy_thread.join();
     vth::shutdown();
 
     if (!waited_for_callback || !destroyed.load()) {
