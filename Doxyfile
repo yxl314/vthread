@@ -1,0 +1,15 @@
+PROJECT_NAME           = vthread
+PROJECT_BRIEF          = C++14 hidden-pool execution contexts and timers
+OUTPUT_DIRECTORY       = docs
+INPUT                  = include README.md
+RECURSIVE              = YES
+FILE_PATTERNS          = *.hpp *.md
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HTML_OUTPUT            = doxygen
+JAVADOC_AUTOBRIEF      = YES
+MARKDOWN_SUPPORT       = YES
+EXTRACT_ALL            = NO
+WARN_IF_UNDOCUMENTED   = NO
+WARN_AS_ERROR          = NO
+QUIET                  = YES
