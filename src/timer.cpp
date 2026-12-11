@@ -1,5 +1,6 @@
 #include "vthread/timer.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -43,7 +44,37 @@ detail::task make_timer_task(std::weak_ptr<detail::timer_state> weak_state,
         });
 }
 
+void dispatch_async(std::shared_ptr<detail::timer_state> state,
+                    std::uint64_t generation)
+{
+    try {
+        const priority prio =
+            state->prio.load(std::memory_order_acquire);
+        detail::task callback =
+            make_timer_task(std::weak_ptr<detail::timer_state>(state),
+                            generation);
+        detail::pool().post(prio, std::move(callback));
+    } catch (...) {
+        detail::report_exception(std::current_exception());
+    }
+}
+
 } // 匿名命名空间
+
+void sync_timer::dispatch(std::shared_ptr<sync_vthread> worker,
+                          std::shared_ptr<detail::timer_state> state,
+                          std::uint64_t generation)
+{
+    try {
+        worker->set_priority(
+            state->prio.load(std::memory_order_acquire));
+        worker->try_post_if_idle(
+            make_timer_task(std::weak_ptr<detail::timer_state>(state),
+                            generation));
+    } catch (...) {
+        detail::report_exception(std::current_exception());
+    }
+}
 
 timer::timer(duration d, priority p)
     : state_(std::make_shared<detail::timer_state>())
@@ -89,13 +120,7 @@ void timer::set_interval(duration d)
     }
 
     if (restart) {
-        try {
-            detail::timers().schedule(state_);
-        } catch (...) {
-            std::lock_guard<std::mutex> lock(state_->mutex);
-            state_->active = false;
-            throw;
-        }
+        schedule_state();
     }
 }
 
@@ -129,13 +154,7 @@ void timer::start()
                            state_->interval;
     }
 
-    try {
-        detail::timers().schedule(state_);
-    } catch (...) {
-        std::lock_guard<std::mutex> lock(state_->mutex);
-        state_->active = false;
-        throw;
-    }
+    schedule_state();
 }
 
 void timer::start(duration d)
@@ -155,13 +174,7 @@ void timer::start(duration d)
         state_->deadline = std::chrono::steady_clock::now() + d;
     }
 
-    try {
-        detail::timers().schedule(state_);
-    } catch (...) {
-        std::lock_guard<std::mutex> lock(state_->mutex);
-        state_->active = false;
-        throw;
-    }
+    schedule_state();
 }
 
 void timer::stop()
@@ -193,16 +206,26 @@ timer::duration timer::remaining() const
     }
 
     const auto now = std::chrono::steady_clock::now();
-    if (state_->deadline <= now) {
-        return duration(0);
-    }
-    return std::chrono::duration_cast<duration>(state_->deadline - now);
+    return std::max(
+        duration(0),
+        std::chrono::duration_cast<duration>(state_->deadline - now));
 }
 
 void timer::set_callback(std::shared_ptr<detail::task> callback)
 {
     std::lock_guard<std::mutex> lock(state_->mutex);
     state_->callback = std::move(callback);
+}
+
+void timer::schedule_state()
+{
+    try {
+        detail::timers().schedule(state_);
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        state_->active = false;
+        throw;
+    }
 }
 
 
@@ -214,15 +237,7 @@ sync_timer::sync_timer(duration d, priority p)
     state_->fire =
         [worker](std::shared_ptr<detail::timer_state> state,
                  std::uint64_t generation) {
-            try {
-                worker->set_priority(
-                    state->prio.load(std::memory_order_acquire));
-                worker->try_post_if_idle(
-                    make_timer_task(std::weak_ptr<detail::timer_state>(state),
-                                    generation));
-            } catch (...) {
-                detail::report_exception(std::current_exception());
-            }
+            sync_timer::dispatch(worker, std::move(state), generation);
         };
 }
 
@@ -234,16 +249,7 @@ async_timer::async_timer(duration d, priority p)
     state_->fire =
         [](std::shared_ptr<detail::timer_state> state,
            std::uint64_t generation) {
-            try {
-                const priority prio =
-                    state->prio.load(std::memory_order_acquire);
-                detail::task callback =
-                    make_timer_task(std::weak_ptr<detail::timer_state>(state),
-                                    generation);
-                detail::pool().post(prio, std::move(callback));
-            } catch (...) {
-                detail::report_exception(std::current_exception());
-            }
+            dispatch_async(std::move(state), generation);
         };
 }
 

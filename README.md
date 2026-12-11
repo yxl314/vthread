@@ -7,7 +7,7 @@ C++14 的逻辑执行上下文与定时器组件，线程池完全隐藏在实�
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -j1 --output-on-failure
 ```
 
 严格告警和 C++14 已由 CMake 强制开启。诊断构建：
@@ -16,17 +16,17 @@ ctest --test-dir build --output-on-failure
 # AddressSanitizer + UndefinedBehaviorSanitizer
 cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DVTHREAD_SANITIZE_ADDRESS=ON
 cmake --build build-asan -j
-ctest --test-dir build-asan --output-on-failure
+ctest --test-dir build-asan -j1 --output-on-failure
 
 # ThreadSanitizer
 cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DVTHREAD_SANITIZE_THREAD=ON
 cmake --build build-tsan -j
-ctest --test-dir build-tsan --output-on-failure
+ctest --test-dir build-tsan -j1 --output-on-failure
 
 # gcov
 cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DVTHREAD_ENABLE_COVERAGE=ON
 cmake --build build-cov -j
-ctest --test-dir build-cov --output-on-failure
+ctest --test-dir build-cov -j1 --output-on-failure
 ```
 
 ## 快速使用
@@ -82,13 +82,39 @@ int main()
 测试分为 `unit` 和 `integration` 两组：
 
 ```bash
-ctest --test-dir build --output-on-failure -L unit
-ctest --test-dir build --output-on-failure -L integration
+ctest --test-dir build -j1 --output-on-failure -L unit
+ctest --test-dir build -j1 --output-on-failure -L integration
 ```
+
+每个测试都设置了 `PROCESSORS 1` 和 `PROCESSOR_AFFINITY TRUE`；配合 `-j1`
+保证测试串行执行并只使用一个 CPU 核心。
 
 单元测试覆盖公开接口的提交、拒绝、关闭、取消、一次性状态、定时器控制、
 错误回调、构造失败回滚和默认运行时；集成测试覆盖串行/并行执行、背压、
-取消、三种优先级策略、周期/单次/异步定时器、重叠回调和关停。
+关闭/取消唤醒阻塞生产者、三种优先级策略、周期/单次/异步定时器、重叠回调、
+timer 析构等待和关停。
+
+## 公开 API 行覆盖率
+
+公开 API 行覆盖率由脚本检查，统计范围是公开头文件和公开成员函数/构造函数
+的源码行，不统计 detail 内部实现。
+
+```bash
+bash tools/run_coverage_single_core.sh
+```
+
+脚本会：
+
+1. 使用 `VTHREAD_ENABLE_COVERAGE=ON` 构建；
+2. 通过 `taskset -c 0` 固定单核；
+3. 使用 `ctest -j1` 串行运行测试；
+4. 执行 `gcov` 并检查公开 API 行覆盖率必须为 100%。
+
+当前结果：
+
+```text
+公开 API 行覆盖率：223/223 (100.00%)
+```
 
 ## 文档
 

@@ -103,6 +103,9 @@ protected:
     void set_callback(std::shared_ptr<detail::task> callback);
 
     std::shared_ptr<detail::timer_state> state_; /**< 共享定时器状态。 */
+
+private:
+    void schedule_state();
 };
 
 /**
@@ -123,6 +126,11 @@ public:
 
 protected:
     std::shared_ptr<sync_vthread> worker_; /**< 串行派发上下文。 */
+
+private:
+    static void dispatch(std::shared_ptr<sync_vthread> worker,
+                         std::shared_ptr<detail::timer_state> state,
+                         std::uint64_t generation);
 };
 
 /**

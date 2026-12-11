@@ -18,11 +18,16 @@ vthread_add_test(vthread_default_runtime_tests unit/test_default_runtime.cpp)
 vthread_add_test(vthread_aging_tests integration/test_aging.cpp)
 vthread_add_test(vthread_weighted_tests integration/test_weighted.cpp)
 vthread_add_test(vthread_timer_overlap_tests integration/test_timer_overlap.cpp)
+vthread_add_test(vthread_blocked_producers_tests integration/test_blocked_producers.cpp)
+vthread_add_test(vthread_timer_destructor_tests integration/test_timer_destructor.cpp)
 
 set_tests_properties(
     vthread_unit_tests
     vthread_default_runtime_tests
-    PROPERTIES LABELS "unit"
+    PROPERTIES
+        LABELS "unit"
+        PROCESSORS 1
+        PROCESSOR_AFFINITY TRUE
 )
 
 set_tests_properties(
@@ -31,5 +36,10 @@ set_tests_properties(
     vthread_aging_tests
     vthread_weighted_tests
     vthread_timer_overlap_tests
-    PROPERTIES LABELS "integration"
+    vthread_blocked_producers_tests
+    vthread_timer_destructor_tests
+    PROPERTIES
+        LABELS "integration"
+        PROCESSORS 1
+        PROCESSOR_AFFINITY TRUE
 )
