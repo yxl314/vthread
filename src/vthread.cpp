@@ -83,7 +83,10 @@ void vthread::release()
 {
     {
         std::lock_guard<std::mutex> lock(s_->mutex);
-        --s_->pending;
+        // shutdown 可能把 queued 部分提前合并掉，这里保护并发失败路径。
+        if (s_->pending > 0) {
+            --s_->pending;
+        }
         s_->space_cv.notify_one();
         if (s_->pending == 0) {
             s_->idle_cv.notify_all();
@@ -290,7 +293,10 @@ bool async_vthread::enqueue(detail::task t)
                     ++state->running;
                     run = true;
                 } else {
-                    --state->pending;
+                    // runtime shutdown 可能已经把 queued 计数合并到 running。
+                    if (state->pending > 0) {
+                        --state->pending;
+                    }
                     state->space_cv.notify_one();
                     if (state->pending == 0) {
                         state->idle_cv.notify_all();
@@ -314,7 +320,10 @@ bool async_vthread::enqueue(detail::task t)
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 --state->running;
-                --state->pending;
+                // shutdown 期间 pending 可能已被收敛到 running。
+                if (state->pending > 0) {
+                    --state->pending;
+                }
                 state->space_cv.notify_one();
                 if (state->pending == 0) {
                     state->idle_cv.notify_all();

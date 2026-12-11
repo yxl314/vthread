@@ -24,17 +24,17 @@ PUBLIC_HEADERS = {
 PUBLIC_SOURCE_RANGES = {
     "src/vthread.cpp": [
         (28, 35),    # ~vthread
-        (94, 99),    # close
-        (101, 113),  # cancel
-        (115, 121),  # wait
-        (123, 127),  # capacity
-        (129, 133),  # try_watermark
-        (135, 139),  # pending
-        (141, 146),  # sync_vthread 构造函数
-        (267, 272),  # async_vthread 构造函数
-        (332, 335),  # once_vthread 构造函数
-        (387, 391),  # is_submitted
-        (393, 396),  # is_completed
+        (97, 102),   # close
+        (104, 116),  # cancel
+        (118, 124),  # wait
+        (126, 130),  # capacity
+        (132, 136),  # try_watermark
+        (138, 142),  # pending
+        (144, 149),  # sync_vthread 构造函数
+        (270, 275),  # async_vthread 构造函数
+        (341, 344),  # once_vthread 构造函数
+        (396, 400),  # is_submitted
+        (402, 405),  # is_completed
     ],
     "src/timer.cpp": [
         (79, 87),    # timer 构造函数
