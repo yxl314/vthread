@@ -1,6 +1,9 @@
 #include "vthread/vthread.hpp"
 
 #include <cxx14/algorithm/algorithm.hpp>
+#include <cxx14/container/vector.hpp>
+#include <cxx14/concurrency/mutex.hpp>
+#include <cxx14/concurrency/thread.hpp>
 #include <cxx14/move/move.hpp>
 
 #include <exception>
@@ -35,6 +38,59 @@ struct running_pred
     bool operator()() const { return state->running == 0; }
 };
 
+/* Tracks the vthread task currently running on each thread so a destructor
+   invoked from inside its own task does not wait on itself. */
+struct task_record
+{
+    cxx14::thread::id thread;
+    const detail::vthread_state* state;
+};
+
+struct task_registry
+{
+    cxx14::mutex mutex;
+    cxx14::vector<task_record> stack;
+};
+
+task_registry& running_tasks()
+{
+    static task_registry* instance = new task_registry();
+    return *instance;
+}
+
+void enter_task(const detail::vthread_state* state)
+{
+    task_registry& reg = running_tasks();
+    cxx14::lock_guard<cxx14::mutex> lock(reg.mutex);
+    task_record record;
+    record.thread = cxx14::this_thread::get_id();
+    record.state = state;
+    reg.stack.push_back(record);
+}
+
+void leave_task()
+{
+    task_registry& reg = running_tasks();
+    cxx14::lock_guard<cxx14::mutex> lock(reg.mutex);
+    if (!reg.stack.empty()) {
+        reg.stack.pop_back();
+    }
+}
+
+bool in_task(const detail::vthread_state* state)
+{
+    task_registry& reg = running_tasks();
+    cxx14::lock_guard<cxx14::mutex> lock(reg.mutex);
+    const cxx14::thread::id self = cxx14::this_thread::get_id();
+    for (cxx14::size_t i = reg.stack.size(); i > 0; --i) {
+        const task_record& record = reg.stack[i - 1];
+        if (record.thread == self && record.state == state) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 vthread::vthread(priority::value p, cxx14::size_t capacity,
@@ -64,6 +120,11 @@ vthread::~vthread()
 {
     close();
     cancel();
+
+    if (in_task(s_.get())) {
+        /* Destroying a vthread from its own task cannot wait on itself. */
+        return;
+    }
 
     cxx14::unique_lock<cxx14::mutex> lock(s_->mutex);
     running_pred pred;
@@ -165,6 +226,14 @@ void vthread::wait()
     idle_pred pred;
     pred.state = s_.get();
     s_->idle_cv.wait(lock, pred);
+}
+
+bool vthread::wait_for(cxx14::chrono::milliseconds timeout)
+{
+    cxx14::unique_lock<cxx14::mutex> lock(s_->mutex);
+    idle_pred pred;
+    pred.state = s_.get();
+    return s_->idle_cv.wait_for(lock, timeout, pred);
 }
 
 cxx14::size_t vthread::capacity() const
@@ -277,11 +346,13 @@ void sync_vthread::drain(
             ++state->running;
         }
 
+        enter_task(state.get());
         try {
             t();
         } catch (...) {
             detail::report_exception(cxx14::current_exception());
         }
+        leave_task();
 
         {
             cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
@@ -374,11 +445,13 @@ struct async_body
             return;
         }
 
+        enter_task(state.get());
         try {
             task();
         } catch (...) {
             detail::report_exception(cxx14::current_exception());
         }
+        leave_task();
 
         {
             cxx14::lock_guard<cxx14::mutex> lock(state->mutex);

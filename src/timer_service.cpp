@@ -110,6 +110,7 @@ void timer_service::shutdown()
 void timer_service::run()
 {
     for (;;) {
+        try {
         cxx14::vector<due_item> due;
 
         {
@@ -184,6 +185,11 @@ void timer_service::run()
                     report_exception(cxx14::current_exception());
                 }
             }
+        }
+        } catch (...) {
+            /* A scheduler thread must never let an exception escape and
+               terminate the process.  Keep the service alive and report. */
+            report_exception(cxx14::current_exception());
         }
     }
 }

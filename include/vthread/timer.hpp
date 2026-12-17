@@ -45,8 +45,10 @@ private:
 class sync_timer : public timer
 {
 public:
-    explicit sync_timer(duration d, priority::value p = priority::normal);
     virtual ~sync_timer() {}
+
+protected:
+    explicit sync_timer(duration d, priority::value p = priority::normal);
 
 protected:
     cxx14::shared_ptr<sync_vthread> worker_;
@@ -62,15 +64,19 @@ private:
 class async_timer : public timer
 {
 public:
-    explicit async_timer(duration d, priority::value p = priority::normal);
     virtual ~async_timer() {}
+
+protected:
+    explicit async_timer(duration d, priority::value p = priority::normal);
 };
 
 class once_timer : public sync_timer
 {
 public:
-    explicit once_timer(duration d, priority::value p = priority::normal);
     virtual ~once_timer() {}
+
+protected:
+    explicit once_timer(duration d, priority::value p = priority::normal);
 };
 
 template <class Policy>

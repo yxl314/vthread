@@ -2,6 +2,9 @@
 
 #include <cxx14/algorithm/algorithm.hpp>
 #include <cxx14/chrono/chrono.hpp>
+#include <cxx14/container/vector.hpp>
+#include <cxx14/concurrency/mutex.hpp>
+#include <cxx14/concurrency/thread.hpp>
 #include <cxx14/move/move.hpp>
 #include <cxx14/utility/utility.hpp>
 
@@ -12,6 +15,60 @@
 
 namespace vth {
 namespace {
+
+/* Records the timer callback currently executing on each thread.  This lets
+   a callback delete its owning timer without the destructor waiting on
+   itself; the timer state is kept alive by the callback's shared_ptr. */
+struct callback_record
+{
+    cxx14::thread::id thread;
+    const detail::timer_state* state;
+};
+
+struct callback_registry
+{
+    cxx14::mutex mutex;
+    cxx14::vector<callback_record> stack;
+};
+
+callback_registry& callbacks()
+{
+    static callback_registry* instance = new callback_registry();
+    return *instance;
+}
+
+void enter_callback(const detail::timer_state* state)
+{
+    callback_registry& reg = callbacks();
+    cxx14::lock_guard<cxx14::mutex> lock(reg.mutex);
+    callback_record record;
+    record.thread = cxx14::this_thread::get_id();
+    record.state = state;
+    reg.stack.push_back(record);
+}
+
+void leave_callback()
+{
+    callback_registry& reg = callbacks();
+    cxx14::lock_guard<cxx14::mutex> lock(reg.mutex);
+    if (!reg.stack.empty()) {
+        reg.stack.pop_back();
+    }
+}
+
+bool in_callback(const detail::timer_state* state)
+{
+    callback_registry& reg = callbacks();
+    cxx14::lock_guard<cxx14::mutex> lock(reg.mutex);
+    const cxx14::thread::id self = cxx14::this_thread::get_id();
+    for (cxx14::size_t i = reg.stack.size(); i > 0; --i) {
+        const callback_record& record = reg.stack[i - 1];
+        if (record.thread == self && record.state == state) {
+            return true;
+        }
+    }
+    return false;
+}
 
 struct timer_body
 {
@@ -31,26 +88,38 @@ struct timer_body
             return;
         }
 
+        cxx14::shared_ptr<detail::task> callback;
         {
             cxx14::unique_lock<cxx14::mutex> lock(state->mutex);
             if (state->generation != generation) {
                 return;
             }
             ++state->running;
+            callback = state->callback;
         }
 
+        bool failed = false;
+        cxx14::exception_ptr error;
+        enter_callback(state.get());
         try {
-            if (state->callback) {
-                (*state->callback)();
+            if (callback) {
+                (*callback)();
             }
         } catch (...) {
-            detail::report_exception(cxx14::current_exception());
+            failed = true;
+            error = cxx14::current_exception();
         }
+        leave_callback();
 
         {
             cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
             --state->running;
             state->cv.notify_all();
+        }
+
+        if (failed) {
+            /* Decrement first: an error handler may destroy this timer. */
+            detail::report_exception(error);
         }
     }
 };
@@ -124,6 +193,12 @@ timer::~timer()
 {
     stop();
 
+    if (in_callback(state_.get())) {
+        /* Deleting a timer from its own callback cannot wait for the
+           callback to return; the callback keeps the shared state alive. */
+        return;
+    }
+
     cxx14::unique_lock<cxx14::mutex> lock(state_->mutex);
     while (state_->running != 0) {
         state_->cv.wait(lock);
@@ -132,16 +207,16 @@ timer::~timer()
 
 void timer::set_interval(duration d)
 {
-    if (d.count() <= 0) {
-        throw std::invalid_argument("timer interval must be > 0");
-    }
-
     if (detail::shutting_down()) {
         cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->interval = d;
         state_->active = false;
         ++state_->generation;
         return;
+    }
+
+    if (d.count() <= 0) {
+        throw std::invalid_argument("timer interval must be > 0");
     }
 
     bool restart = false;
@@ -202,11 +277,11 @@ void timer::start()
 
 void timer::start(duration d)
 {
-    if (d.count() <= 0) {
-        throw std::invalid_argument("timer interval must be > 0");
-    }
     if (detail::shutting_down()) {
         return;
+    }
+    if (d.count() <= 0) {
+        throw std::invalid_argument("timer interval must be > 0");
     }
 
     cxx14::uint64_t generation = 0;
@@ -271,6 +346,10 @@ void timer::schedule_state(
 {
     try {
         detail::timers().schedule(state_, generation, when);
+    } catch (const std::logic_error&) {
+        /* shutdown may win the race after the initial shutting_down() check */
+        cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
+        state_->active = false;
     } catch (...) {
         cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->active = false;

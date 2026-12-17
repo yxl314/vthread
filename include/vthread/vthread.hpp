@@ -180,6 +180,7 @@ public:
     virtual void close();
     virtual void cancel();
     virtual void wait();
+    bool wait_for(cxx14::chrono::milliseconds timeout);
 
     cxx14::size_t capacity() const;
     cxx14::size_t try_watermark() const;

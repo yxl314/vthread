@@ -44,6 +44,20 @@ struct blocked_body
     }
 };
 
+struct self_delete_body
+{
+    typedef void result_type;
+    vth::sync_loop_timer** slot;
+    cxx14::atomic<bool>* done;
+    void operator()() const
+    {
+        vth::sync_loop_timer* timer = *slot;
+        *slot = static_cast<vth::sync_loop_timer*>(0);
+        delete timer;
+        done->store(true);
+    }
+};
+
 struct shutdown_body
 {
     typedef void result_type;
@@ -104,6 +118,23 @@ int main()
         return 1;
     }
     huge.stop();
+
+    /* A timer may delete itself from its own callback without deadlocking. */
+    cxx14::atomic<bool> self_deleted(false);
+    vth::sync_loop_timer* self_timer = static_cast<vth::sync_loop_timer*>(0);
+    self_delete_body self_body;
+    self_body.slot = &self_timer;
+    self_body.done = &self_deleted;
+    self_timer = new vth::sync_loop_timer(
+        cxx14::chrono::milliseconds(5), self_body);
+    self_timer->start();
+    for (int i = 0; i < 500 && !self_deleted.load(); ++i) {
+        cxx14::this_thread::sleep_for(cxx14::chrono::milliseconds(1));
+    }
+    if (!self_deleted.load() || self_timer != static_cast<vth::sync_loop_timer*>(0)) {
+        std::cerr << "timer self-delete failed" << std::endl;
+        return 1;
+    }
 
     /* Concurrent shutdown callers must both wait for the worker to drain. */
     cxx14::atomic<bool> entered(false);

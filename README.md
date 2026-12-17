@@ -150,6 +150,14 @@ ctest --test-dir build -j1 --output-on-failure -L integration
 - `shutdown` 是终止性操作，所有并发调用者都会等待线程退出；不要在池 worker、timer 回调或正在等待的任务里调用它，运行时会以 `logic_error` 拒绝这种自关闭。
 - 不要在池 worker、timer 回调或已满的同一 `sync_vthread` 内安全 `post` 自身，避免阻塞死锁。
 
+## 已知边界
+
+- `wait_for` 提供等待超时；全局 `shutdown` 仍是终止性操作，不提供超时。
+- `async_timer` 允许回调重叠，慢回调下没有内建 in-flight 上限。
+- 普通任务异常由 future 承载；丢弃 future 即丢弃异常，`on_error` 只覆盖 timer/scheduler 异常。
+- vthread/timer 句柄不可移动；需要共享时使用堆分配 + 智能指针。
+- `sync_timer`/`async_timer`/`once_timer` 构造受保护，请直接使用 `sync_loop_timer`/`async_loop_timer`/`once_loop_timer`。
+
 ## 目录
 
 ```text
