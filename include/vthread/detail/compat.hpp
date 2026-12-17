@@ -34,6 +34,25 @@ namespace detail {
 typedef cxx14::size_t size_t;
 typedef cxx14::chrono::milliseconds milliseconds;
 
+/* C++98 chrono has an int64 nanosecond carrier.  Convert a positive
+   millisecond interval without signed overflow; saturate at time_point::max
+   for intervals beyond the representable horizon. */
+inline cxx14::chrono::steady_clock::time_point
+safe_deadline(milliseconds d)
+{
+    const cxx14::chrono::steady_clock::time_point now =
+        cxx14::chrono::steady_clock::now();
+    const cxx14::chrono::steady_clock::time_point limit =
+        cxx14::chrono::steady_clock::time_point::max();
+    const milliseconds room =
+        cxx14::chrono::duration_cast<milliseconds>(limit - now);
+    if (d >= room) {
+        return limit;
+    }
+    return now + cxx14::chrono::duration_cast<
+                      cxx14::chrono::steady_clock::duration>(d);
+}
+
 /* priority::value 与 cxx14::atomic<int> 之间的存取转换。 */
 inline int priority_to_int(priority::value p)
 {

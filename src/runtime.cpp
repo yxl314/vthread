@@ -2,7 +2,9 @@
 
 #include <cxx14/algorithm/algorithm.hpp>
 #include <cxx14/atomic/atomic.hpp>
+#include <cxx14/concurrency/condition_variable.hpp>
 #include <cxx14/concurrency/mutex.hpp>
+#include <cxx14/concurrency/thread.hpp>
 #include <cxx14/move/move.hpp>
 #include <cxx14/smart_ptr/smart_ptr.hpp>
 #include <cxx14/utility/utility.hpp>
@@ -28,6 +30,9 @@ struct runtime_impl
     bool initialized;
     bool started;
     cxx14::atomic<bool> shutting;
+    bool shutdown_done;
+    cxx14::mutex shutdown_mutex;
+    cxx14::condition_variable shutdown_cv;
 
     runtime_options options;
     cxx14::function<void(cxx14::exception_ptr)> error_handler;
@@ -37,7 +42,8 @@ struct runtime_impl
     cxx14::vector<cxx14::weak_ptr<vthread_state> > vthreads;
 
     runtime_impl()
-        : initialized(false), started(false), shutting(false)
+        : initialized(false), started(false), shutting(false),
+          shutdown_done(false)
     {
     }
 };
@@ -55,6 +61,38 @@ void default_error_handler(cxx14::exception_ptr)
 
 } // namespace
 
+static bool is_runtime_thread()
+{
+    runtime_impl& rt = runtime();
+    cxx14::lock_guard<cxx14::mutex> lock(rt.mutex);
+    if (rt.pool && rt.pool->is_worker_thread()) {
+        return true;
+    }
+    /* Timer-service thread never invokes user callbacks; callbacks are
+       dispatched to the pool.  Checking it here is unnecessary and its
+       thread id is not stable enough for this guard. */
+    return false;
+}
+
+static void mark_shutdown_done(runtime_impl& rt)
+{
+    cxx14::lock_guard<cxx14::mutex> lock(rt.shutdown_mutex);
+    rt.shutdown_done = true;
+    rt.shutdown_cv.notify_all();
+}
+
+struct shutdown_done_guard
+{
+    runtime_impl* rt;
+    explicit shutdown_done_guard(runtime_impl& value) : rt(&value) {}
+    ~shutdown_done_guard()
+    {
+        if (rt) {
+            mark_shutdown_done(*rt);
+        }
+    }
+};
+
 void init_runtime(const runtime_options& opts)
 {
     runtime_impl& rt = runtime();
@@ -62,6 +100,9 @@ void init_runtime(const runtime_options& opts)
 
     if (rt.initialized || rt.started) {
         throw std::logic_error("vthread runtime already initialized");
+    }
+    if (rt.shutting.load()) {
+        throw std::logic_error("vthread runtime already shut down");
     }
 
     rt.options = opts;
@@ -143,10 +184,25 @@ void shutdown_runtime()
 {
     runtime_impl& rt = runtime();
 
-    bool expected = false;
-    if (!rt.shutting.compare_exchange_strong(expected, true)) {
-        return;
+    /* Never start a shutdown from inside a pool/timer callback: joining the
+       current thread is undefined and leaves a half-shut runtime. */
+    if (is_runtime_thread()) {
+        throw std::logic_error(
+            "vthread shutdown cannot be called from a runtime thread");
     }
+
+    {
+        cxx14::unique_lock<cxx14::mutex> lock(rt.shutdown_mutex);
+        if (rt.shutting.load()) {
+            while (!rt.shutdown_done) {
+                rt.shutdown_cv.wait(lock);
+            }
+            return;
+        }
+        rt.shutting.store(true);
+    }
+
+    shutdown_done_guard finish(rt);
 
     cxx14::vector<cxx14::weak_ptr<vthread_state> > states;
     timer_service* timers_ptr = static_cast<timer_service*>(0);

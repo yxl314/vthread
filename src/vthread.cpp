@@ -55,7 +55,8 @@ vthread::vthread(priority::value p, cxx14::size_t capacity,
     s_->try_watermark = try_watermark;
     s_->prio.store(detail::priority_to_int(p));
 
-    detail::ensure_started();
+    /* Runtime starts lazily on first use, not at object construction.
+       This permits constructing vthread/timer objects before init(). */
     detail::register_vthread(s_);
 }
 
@@ -72,19 +73,25 @@ vthread::~vthread()
 
 bool vthread::submit_task(detail::task& t)
 {
+    bool enqueued = false;
     try {
-        if (!enqueue(t)) {
-            on_enqueue_failed();
-            release();
-            return false;
-        }
-        on_enqueued();
-        return true;
+        enqueued = enqueue(t);
     } catch (...) {
         on_enqueue_failed();
         release();
         throw;
     }
+
+    if (!enqueued) {
+        on_enqueue_failed();
+        release();
+        return false;
+    }
+
+    /* Ownership has transferred at this point.  A hook exception must not
+       release the reservation or roll back once_vthread state. */
+    on_enqueued();
+    return true;
 }
 
 post_status::value vthread::reserve(bool blocking)
@@ -141,7 +148,11 @@ void vthread::cancel()
 
     const cxx14::size_t queued = s_->queue.size();
     s_->queue.clear();
-    s_->pending -= queued;
+    if (s_->pending >= queued) {
+        s_->pending -= queued;
+    } else {
+        s_->pending = 0;
+    }
 
     s_->space_cv.notify_all();
     s_->idle_cv.notify_all();
@@ -275,7 +286,11 @@ void sync_vthread::drain(
         {
             cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
             --state->running;
-            --state->pending;
+            /* shutdown may have already folded the queued tasks into
+               `running`; never let the completion path underflow. */
+            if (state->pending > 0) {
+                --state->pending;
+            }
             state->space_cv.notify_one();
             if (state->pending == 0) {
                 state->idle_cv.notify_all();
@@ -302,7 +317,11 @@ void sync_vthread::drain(
         state->canceled = true;
         const cxx14::size_t queued = state->queue.size();
         state->queue.clear();
-        state->pending -= queued;
+        if (state->pending >= queued) {
+            state->pending -= queued;
+        } else {
+            state->pending = 0;
+        }
         state->draining = false;
         state->space_cv.notify_all();
         state->idle_cv.notify_all();
@@ -482,7 +501,8 @@ bool once_vthread::enqueue(detail::task& t)
 bool once_vthread::is_submitted() const
 {
     cxx14::lock_guard<cxx14::mutex> lock(s_->mutex);
-    return state_ == once_submitted;
+    /* The task may complete before on_enqueued() is called on a fast path. */
+    return state_ == once_submitted || s_->completed.load();
 }
 
 bool once_vthread::is_completed() const

@@ -43,6 +43,7 @@ thread_pool::thread_pool(unsigned worker_count,
             thread_pool::worker_body body;
             body.pool = this;
             workers_.emplace_back(body);
+            worker_ids_.push_back(workers_.back().get_id());
         }
     } catch (...) {
         {
@@ -75,6 +76,18 @@ bool thread_pool::post(priority::value prio, detail::task& t)
     queues_[index_of(prio)].push_back(cxx14::move(item));
     cv_.notify_one();
     return true;
+}
+
+bool thread_pool::is_worker_thread() const
+{
+    const cxx14::thread::id self = cxx14::this_thread::get_id();
+    cxx14::lock_guard<cxx14::mutex> lock(ids_mutex_);
+    for (cxx14::size_t i = 0; i < worker_ids_.size(); ++i) {
+        if (worker_ids_[i] == self) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void thread_pool::shutdown()
@@ -185,6 +198,13 @@ cxx14::size_t thread_pool::select_index_locked()
         }
 
         return queues_.size();
+    }
+
+    /* Aging only reorders normal/low.  High must never be overtaken by an
+       aged lower-priority task; otherwise the default aging policy can
+       starve high indefinitely. */
+    if (!queues_[0].empty()) {
+        return 0;
     }
 
     const cxx14::chrono::steady_clock::time_point now =

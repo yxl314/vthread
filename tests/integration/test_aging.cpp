@@ -93,8 +93,9 @@ int main()
 
     vth::shutdown();
 
-    if (order.size() != 3 || order[0] != 0 || order[1] != 1 ||
-        order[2] != 2) {
+    /* high must run first; aging only reorders the remaining normal/low. */
+    if (order.size() != 3 || order[0] != 2 || order[1] != 0 ||
+        order[2] != 1) {
         std::cerr << "aging order test failed" << std::endl;
         return 1;
     }

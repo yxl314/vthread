@@ -57,6 +57,7 @@ public:
 
     bool post(priority::value prio, detail::task& t);
     void shutdown();
+    bool is_worker_thread() const;
 
 private:
     thread_pool(const thread_pool&);
@@ -72,6 +73,8 @@ private:
     cxx14::mutex mutex_;
     cxx14::condition_variable cv_;
     cxx14::vector<cxx14::thread> workers_;
+    mutable cxx14::mutex ids_mutex_;
+    cxx14::vector<cxx14::thread::id> worker_ids_;
     priority_policy::value policy_;
     cxx14::chrono::milliseconds aging_threshold_;
     cxx14::size_t weighted_cursor_;

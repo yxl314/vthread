@@ -26,6 +26,20 @@ struct try_post_result
     {
     }
 
+    /* C++98 tag move, matching cxx14::future's transfer form. */
+    try_post_result(const cxx14::tag<try_post_result>& other)
+        : status(other.get().status),
+          future(cxx14::move(other.get().future))
+    {
+    }
+
+    try_post_result& operator=(const cxx14::tag<try_post_result>& other)
+    {
+        status = other.get().status;
+        future = cxx14::move(other.get().future);
+        return *this;
+    }
+
     operator bool() const { return status == post_status::accepted; }
 };
 
@@ -34,9 +48,6 @@ class vthread
 {
 public:
     virtual ~vthread();
-
-    vthread(const vthread&);
-    vthread& operator=(const vthread&);
 
     priority::value get_priority() const
     {
@@ -212,6 +223,8 @@ protected:
 
 private:
     vthread();
+    vthread(const vthread&);
+    vthread& operator=(const vthread&);
 
     template <class R>
     cxx14::shared_ptr<cxx14::promise<R> > new_promise(cxx14::future<R>& fut)

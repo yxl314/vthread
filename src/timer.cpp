@@ -145,19 +145,22 @@ void timer::set_interval(duration d)
     }
 
     bool restart = false;
+    cxx14::uint64_t generation = 0;
+    cxx14::chrono::steady_clock::time_point when;
     {
         cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->interval = d;
         if (state_->active) {
             ++state_->generation;
-            state_->deadline =
-                cxx14::chrono::steady_clock::now() + d;
+            state_->deadline = detail::safe_deadline(d);
+            generation = state_->generation;
+            when = state_->deadline;
             restart = true;
         }
     }
 
     if (restart) {
-        schedule_state();
+        schedule_state(generation, when);
     }
 }
 
@@ -183,15 +186,18 @@ void timer::start()
         return;
     }
 
+    cxx14::uint64_t generation = 0;
+    cxx14::chrono::steady_clock::time_point when;
     {
         cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         ++state_->generation;
         state_->active = true;
-        state_->deadline = cxx14::chrono::steady_clock::now() +
-                           state_->interval;
+        state_->deadline = detail::safe_deadline(state_->interval);
+        generation = state_->generation;
+        when = state_->deadline;
     }
 
-    schedule_state();
+    schedule_state(generation, when);
 }
 
 void timer::start(duration d)
@@ -203,15 +209,19 @@ void timer::start(duration d)
         return;
     }
 
+    cxx14::uint64_t generation = 0;
+    cxx14::chrono::steady_clock::time_point when;
     {
         cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->interval = d;
         ++state_->generation;
         state_->active = true;
-        state_->deadline = cxx14::chrono::steady_clock::now() + d;
+        state_->deadline = detail::safe_deadline(d);
+        generation = state_->generation;
+        when = state_->deadline;
     }
 
-    schedule_state();
+    schedule_state(generation, when);
 }
 
 void timer::stop()
@@ -255,10 +265,12 @@ void timer::set_callback(cxx14::shared_ptr<detail::task> callback)
     state_->callback = callback;
 }
 
-void timer::schedule_state()
+void timer::schedule_state(
+    cxx14::uint64_t generation,
+    const cxx14::chrono::steady_clock::time_point& when)
 {
     try {
-        detail::timers().schedule(state_);
+        detail::timers().schedule(state_, generation, when);
     } catch (...) {
         cxx14::lock_guard<cxx14::mutex> lock(state_->mutex);
         state_->active = false;

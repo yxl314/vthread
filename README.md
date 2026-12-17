@@ -146,8 +146,8 @@ ctest --test-dir build -j1 --output-on-failure -L integration
 - 优先级是 vthread/timer 的属性，支持 `strict`、`weighted`、`aging` 三种池级策略。
 - 实现只使用 C++98 与本仓 cxx14 等效件，不依赖 POSIX、GNU 或其他平台扩展；
   线程/同步/chrono/智能指针等均来自 cxx14。
-- 所有 vthread/timer 共享一个隐藏线程池；销毁对象或 `shutdown` 前不要并发提交。
-- `shutdown` 是终止性操作，会等待线程退出；不要在池 worker、timer 回调或正在等待的任务里调用它。
+- 所有 vthread/timer 共享一个隐藏线程池；runtime 在首次实际使用时惰性启动，允许先构造对象再 `init()`。
+- `shutdown` 是终止性操作，所有并发调用者都会等待线程退出；不要在池 worker、timer 回调或正在等待的任务里调用它，运行时会以 `logic_error` 拒绝这种自关闭。
 - 不要在池 worker、timer 回调或已满的同一 `sync_vthread` 内安全 `post` 自身，避免阻塞死锁。
 
 ## 目录

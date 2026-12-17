@@ -47,7 +47,9 @@ public:
     timer_service();
     ~timer_service();
 
-    void schedule(cxx14::shared_ptr<timer_state> state);
+    void schedule(cxx14::shared_ptr<timer_state> state,
+                  cxx14::uint64_t generation,
+                  const cxx14::chrono::steady_clock::time_point& when);
     void shutdown();
 
 private:

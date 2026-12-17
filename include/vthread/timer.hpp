@@ -18,9 +18,6 @@ public:
 
     virtual ~timer();
 
-    timer(const timer&);
-    timer& operator=(const timer&);
-
     void set_interval(duration d);
     duration interval() const;
     void set_priority(priority::value p);
@@ -38,7 +35,11 @@ protected:
     cxx14::shared_ptr<detail::timer_state> state_;
 
 private:
-    void schedule_state();
+    timer(const timer&);
+    timer& operator=(const timer&);
+
+    void schedule_state(cxx14::uint64_t generation,
+                        const cxx14::chrono::steady_clock::time_point& when);
 };
 
 class sync_timer : public timer

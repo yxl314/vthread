@@ -6,6 +6,7 @@
 
 #include <exception>
 
+#include "vthread/detail/compat.hpp"
 #include "vthread/detail/runtime.hpp"
 
 namespace vth {
@@ -36,19 +37,19 @@ timer_service::~timer_service()
     shutdown();
 }
 
-void timer_service::schedule(cxx14::shared_ptr<timer_state> state)
+void timer_service::schedule(
+    cxx14::shared_ptr<timer_state> state,
+    cxx14::uint64_t generation,
+    const cxx14::chrono::steady_clock::time_point& when)
 {
     if (!state) {
         return;
     }
 
     entry item;
-    {
-        cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
-        item.when = state->deadline;
-        item.state = state;
-        item.generation = state->generation;
-    }
+    item.when = when;
+    item.state = state;
+    item.generation = generation;
 
     {
         cxx14::lock_guard<cxx14::mutex> lock(mutex_);
@@ -151,6 +152,7 @@ void timer_service::run()
 
             bool fire = false;
             bool repeating = false;
+            cxx14::chrono::steady_clock::time_point next_when;
             {
                 cxx14::lock_guard<cxx14::mutex> lock(state->mutex);
                 if (!state->active || state->generation != generation) {
@@ -159,8 +161,8 @@ void timer_service::run()
 
                 repeating = state->repeating;
                 if (repeating) {
-                    state->deadline =
-                        cxx14::chrono::steady_clock::now() + state->interval;
+                    state->deadline = detail::safe_deadline(state->interval);
+                    next_when = state->deadline;
                 } else {
                     state->active = false;
                 }
@@ -172,7 +174,7 @@ void timer_service::run()
             }
 
             if (repeating) {
-                schedule(state);
+                schedule(state, generation, next_when);
             }
 
             if (state->fire) {

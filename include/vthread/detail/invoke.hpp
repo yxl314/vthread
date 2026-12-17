@@ -12,8 +12,9 @@
  * 变参 apply/bind_callable 属 C++98 语言边界，不再提供。
  */
 
-#include <cxx14/functional/invoke.hpp>
-#include <cxx14/functional/result_of.hpp>
+#include "vthread/detail/compat.hpp"
+
+#include <cxx14/functional/functional.hpp>
 
 namespace vth {
 namespace detail {
@@ -25,27 +26,28 @@ inline typename cxx14::result_of<F()>::type invoke(F f)
 }
 
 template <class F, class A1>
-inline typename cxx14::result_of<F(A1)>::type invoke(F f, A1 a1)
+inline typename cxx14::result_of<F(A1&)>::type invoke(F f, A1& a1)
 {
     return cxx14::invoke(f, a1);
 }
 
 template <class F, class A1, class A2>
-inline typename cxx14::result_of<F(A1, A2)>::type invoke(F f, A1 a1, A2 a2)
+inline typename cxx14::result_of<F(A1&, A2&)>::type
+invoke(F f, A1& a1, A2& a2)
 {
     return cxx14::invoke(f, a1, a2);
 }
 
 template <class F, class A1, class A2, class A3>
-inline typename cxx14::result_of<F(A1, A2, A3)>::type
-invoke(F f, A1 a1, A2 a2, A3 a3)
+inline typename cxx14::result_of<F(A1&, A2&, A3&)>::type
+invoke(F f, A1& a1, A2& a2, A3& a3)
 {
     return cxx14::invoke(f, a1, a2, a3);
 }
 
 template <class F, class A1, class A2, class A3, class A4>
-inline typename cxx14::result_of<F(A1, A2, A3, A4)>::type
-invoke(F f, A1 a1, A2 a2, A3 a3, A4 a4)
+inline typename cxx14::result_of<F(A1&, A2&, A3&, A4&)>::type
+invoke(F f, A1& a1, A2& a2, A3& a3, A4& a4)
 {
     return cxx14::invoke(f, a1, a2, a3, a4);
 }
