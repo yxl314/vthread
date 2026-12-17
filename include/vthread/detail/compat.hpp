@@ -1,10 +1,10 @@
 #ifndef VTHREAD_INCLUDE_VTHREAD_DETAIL_COMPAT_HPP
 #define VTHREAD_INCLUDE_VTHREAD_DETAIL_COMPAT_HPP
 
-/* C++98 移植统一适配头：把本库用到的标准设施切到
+/* C++98 依赖统一适配头：把本库用到的标准设施切到
  * <cxx14/...> 的等效实现，并集中处理 C++98 语言差异。
  *
- * 口径（见 docs/PORTING.md）：
+ * 口径（见 docs/CXX14_INTEGRATION.md）：
  *   * 本库覆盖的设施（chrono/thread/mutex/cv/atomic/future/promise/
  *     exception_ptr/smart_ptr/function/invoke/result_of/容器/算法）一律用
  *     cxx14::；宿主 std 仅保留本库不提供的 C 类缺口（string/iostream/
@@ -20,6 +20,11 @@
 #include <cxx14/cxx14.hpp>
 #include <cxx14/functional/invoke.hpp>
 #include <cxx14/functional/result_of.hpp>
+#include <cxx14/version.hpp>
+
+#if CXX14_VERSION < 10100
+#error "vthread requires cxx14-on-cxx98 >= 1.1.0"
+#endif
 
 #include <stdexcept>
 

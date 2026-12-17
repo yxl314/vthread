@@ -107,7 +107,7 @@ target_include_directories(vthread PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
-# C++98 移植：cxx14 等效库（header-only）。默认指向同级 cxx14-on-cxx98，
+# C++98 实现依赖：cxx14 1.1.0 等效库（header-only）。默认指向同级 cxx14-on-cxx98，
 # 可用 -DVTHREAD_CXX14_INCLUDE_DIR=... 覆盖。
 if(NOT DEFINED VTHREAD_CXX14_INCLUDE_DIR)
     set(VTHREAD_CXX14_INCLUDE_DIR

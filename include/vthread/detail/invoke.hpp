@@ -1,7 +1,7 @@
 #ifndef VTHREAD_INCLUDE_VTHREAD_DETAIL_INVOKE_HPP
 #define VTHREAD_INCLUDE_VTHREAD_DETAIL_INVOKE_HPP
 
-/* C++98 版 detail/invoke.hpp：原 C++14 文件的变参 invoke/apply/bind_callable
+/* C++98 detail/invoke.hpp：本实现的定长 invoke/apply/bind_callable
  * 在 C++98 无法表达（变参模板/完美转发/index_sequence 均不可用）。
  *
  * 本库内部已改用 detail/bound.hpp 的固定元数 binder（0~4 元）直接构造任务；

@@ -1,15 +1,15 @@
-# vthread（C++98 移植版）
+# vthread（C++98 实现）
 
 C++98 的逻辑执行上下文与定时器组件，线程池完全隐藏在实现内部。
 
-本仓库原为 C++14 实现；`port/cxx98` 分支将其**全部改为 C++98 语法**，并把
-标准设施替换为同仓库 `cxx14-on-cxx98`（`<cxx14/...>`，纯 C++98 等效实现）。
-移植映射、保留的宿主 std 设施与 API 形态差异见 [docs/PORTING.md](docs/PORTING.md)。
+本仓库以 **C++98 为基础实现**：不使用 C++11 及以上的语言特性，标准设施使用
+`cxx14-on-cxx98` **1.1.0** 的纯 C++98 等效实现（`<cxx14/...>`）。
+依赖集成、版本约束与 API 边界见 [docs/CXX14_INTEGRATION.md](docs/CXX14_INTEGRATION.md)。
 
 ## 依赖
 
 - C++98 编译器（GCC/Clang；严格档 `-std=c++98 -pedantic-errors ...` 已验证）。
-- `cxx14-on-cxx98` 头文件库（默认取同级目录
+- `cxx14-on-cxx98` **>= 1.1.0** 头文件库（默认取同级目录
   `../cxx14-on-cxx98/include`，也可用 `-DVTHREAD_CXX14_INCLUDE_DIR=...` 指定）。
 - `Threads::Threads`（POSIX 线程）。
 
@@ -157,5 +157,5 @@ include/vthread/   公开头文件
 src/               实现
 tests/             单元测试与集成测试
 examples/          教学示例
-docs/              设计文档与移植说明
+docs/              设计文档与 cxx14 集成说明
 ```

@@ -67,7 +67,8 @@ int main()
         cxx14::vector<cxx14::future<long> > results;
         results.reserve(8);
         for (long value = 1; value <= 8; ++value) {
-            results.push_back(compute.post(square, value));
+            cxx14::future<long> result = compute.post(square, value);
+            results.push_back(cxx14::move(result));
         }
 
         cxx14::atomic<int> total(0);

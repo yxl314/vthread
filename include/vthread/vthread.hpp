@@ -1,7 +1,7 @@
 #ifndef VTHREAD_INCLUDE_VTHREAD_VTHREAD_HPP
 #define VTHREAD_INCLUDE_VTHREAD_VTHREAD_HPP
 
-/** \file vthread.hpp  \brief 基于隐藏线程池的逻辑执行上下文（C++98 移植版）。 */
+/** \file vthread.hpp  \brief 基于隐藏线程池的逻辑执行上下文（C++98 实现）。 */
 
 #include "vthread/detail/bound.hpp"
 #include "vthread/detail/compat.hpp"
@@ -218,7 +218,8 @@ private:
     {
         cxx14::shared_ptr<cxx14::promise<R> > pr =
             cxx14::make_shared<cxx14::promise<R> >();
-        fut = pr->get_future();
+        cxx14::future<R> transferred = pr->get_future();
+        fut = cxx14::move(transferred);
         return pr;
     }
 

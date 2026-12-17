@@ -1,7 +1,7 @@
 #ifndef VTHREAD_INCLUDE_VTHREAD_TIMER_HPP
 #define VTHREAD_INCLUDE_VTHREAD_TIMER_HPP
 
-/** \file timer.hpp  \brief 周期、异步和一次性定时器（C++98 移植版）。 */
+/** \file timer.hpp  \brief 周期、异步和一次性定时器（C++98 实现）。 */
 
 #include "vthread/detail/compat.hpp"
 #include "vthread/detail/task.hpp"

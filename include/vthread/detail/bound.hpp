@@ -3,7 +3,7 @@
 
 /* C++98 固定元数调用绑定 + promise 结果回填。
  *
- * 原 C++14 版用变参模板 + tuple/index_sequence + packaged_task；C++98
+ * 本实现用 0~4 元固定重载 + 绑定器；不使用变参模板/tuple/index_sequence/packaged_task；
  * 改为 0~4 元 binder（结果类型用 cxx14::result_of 计算），并用
  * shared_ptr<promise<R>> + runner 把“调用结果/异常”写回 future。
  * move-only callable（0 元）与 move-only 实参（1 元）走 tag 形态，

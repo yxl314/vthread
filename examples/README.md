@@ -1,7 +1,7 @@
 # 示例
 
 这些程序用于演示 vthread/timer 的典型用法，不是测试。每个示例都可以独立运行。
-（`port/cxx98` 分支已全部改为 C++98 + cxx14 等效件；回调为带 `result_type` 的 functor。）
+（以 C++98 为基础实现，标准设施由 cxx14-on-cxx98 1.1.0 提供；回调为带 `result_type` 的 functor。）
 
 ## 构建
 
